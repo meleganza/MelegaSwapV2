@@ -3,6 +3,7 @@ import { useTranslation } from '@pancakeswap/localization'
 import { useRouter } from 'next/router'
 import { getCustomMeta } from 'config/constants/meta'
 
+const SITE_ORIGIN = 'https://melega.finance'
 const formatTitle = (pageMetaTitle: string) => `${pageMetaTitle} | Melega DEX`
 
 export interface PageMetaProps {
@@ -33,6 +34,7 @@ export const PageMeta: React.FC<PageMetaProps> = ({ title, description, image })
     <NextSeo
       title={formatTitle(resolvedTitle)}
       description={resolvedDescription}
+      canonical={new URL(pathname, SITE_ORIGIN).toString()}
       openGraph={
         resolvedImage
           ? {
