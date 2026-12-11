@@ -92,7 +92,7 @@ class MyDocument extends Document {
             content="Melega DEX — AI-native liquidity on BSC, Base, Ethereum, and Polygon. Swap, liquidity, farms, and pools with classic DEX compatibility."
           />
           <meta property="og:image" content="https://melega.finance/main.jpg" />
-          <meta property="og:url" content="https://melega.finance" />
+          <meta property="og:url" content="https://www.melega.finance" />
           <meta property="og:type" content="website" />
 
           {/* Twitter Card tags */}
@@ -103,7 +103,7 @@ class MyDocument extends Document {
             content="Melega DEX — AI-native liquidity on BSC, Base, Ethereum, and Polygon. Swap, liquidity, farms, and pools with classic DEX compatibility."
           />
           <meta name="twitter:image" content="https://melega.finance/main.jpg" />
-          <meta name="twitter:url" content="https://melega.finance" />
+          <meta name="twitter:url" content="https://www.melega.finance" />
 
           {/* Typography is served locally from /public/fonts to avoid render-blocking third-party requests. */}
           <link
