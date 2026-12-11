@@ -3,7 +3,7 @@ import { useTranslation } from '@pancakeswap/localization'
 import { useRouter } from 'next/router'
 import { getCustomMeta } from 'config/constants/meta'
 
-const SITE_ORIGIN = 'https://melega.finance'
+const SITE_ORIGIN = 'https://www.melega.finance'
 const formatTitle = (pageMetaTitle: string) => `${pageMetaTitle} | Melega DEX`
 
 export interface PageMetaProps {
