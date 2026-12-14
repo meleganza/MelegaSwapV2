@@ -1,4 +1,8 @@
-import { randomBytes } from 'crypto'
+import { createHmac, randomBytes } from 'crypto'
+import {
+  getMarcoPayApplicationRef,
+  getMarcoPayMerchantApiKey,
+} from 'lib/marco-pay/contract'
 import {
   createFeaturedOrder,
   persistFeaturedOrderDurably,
@@ -47,6 +51,12 @@ type SpendInput = {
   packageId?: string | null
   targetId?: string | null
   identityToken?: string | null
+  /**
+   * The merchant order reference the customer authorized in MARCO Passport
+   * (sdk.authorizeMCreditsSpend). The spend grant is bound to it, so the bridge
+   * reserve must use the same reference.
+   */
+  authorizationOrderRef?: string | null
   fetchImpl?: typeof fetch
 }
 
@@ -57,27 +67,66 @@ function marcoOrigin(): string {
   return 'https://marco.melega.ai'
 }
 
-async function postMCredits(
+// MARCO Passport M-Credits order bridge (live endpoints). The legacy
+// /api/public/mcredits/{reserve,confirm,release} paths are not published (404 / 406).
+const BRIDGE = {
+  reserve: '/api/public/mcredits/order/reserve',
+  confirm: '/api/public/mcredits/order/confirm',
+  release: '/api/public/mcredits/order/release',
+} as const
+
+const ORDER_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{5,119}$/
+
+type BridgeConfig = { applicationRef: string; secret: string }
+
+function bridgeConfig(): BridgeConfig {
+  const applicationRef = getMarcoPayApplicationRef()
+  const secret = getMarcoPayMerchantApiKey()
+  if (!applicationRef || !secret) {
+    throw new MCreditsGatewayError('MCREDITS_MERCHANT_NOT_CONFIGURED', 'M-Credits merchant credentials are not configured.')
+  }
+  return { applicationRef, secret }
+}
+
+/** Merchant signature: HMAC-SHA256 over `v1.<timestamp>.<rawBody>`, sent as `v1=<hex>`. */
+export function signMCreditsBridgeRequest(rawBody: string, secret: string, timestampSeconds: number) {
+  const timestamp = String(timestampSeconds)
+  const signature = `v1=${createHmac('sha256', secret).update(`v1.${timestamp}.${rawBody}`).digest('hex')}`
+  return { timestamp, signature }
+}
+
+async function postBridge(
   path: string,
   body: Record<string, unknown>,
-  identityToken: string,
+  cfg: BridgeConfig,
   fetchImpl: typeof fetch,
-): Promise<{ ok: boolean; reservation_id?: string; error?: string }> {
+): Promise<{ ok: boolean; status: number; payment_id?: string; payment_status?: string; error?: string }> {
+  const rawBody = JSON.stringify(body)
+  const { timestamp, signature } = signMCreditsBridgeRequest(rawBody, cfg.secret, Math.floor(Date.now() / 1000))
   const response = await fetchImpl(`${marcoOrigin()}${path}`, {
     method: 'POST',
     headers: {
       accept: 'application/json',
       'content-type': 'application/json',
-      authorization: `Bearer ${identityToken}`,
+      authorization: `Bearer ${cfg.secret}`,
+      'marco-application': cfg.applicationRef,
+      'marco-timestamp': timestamp,
+      'marco-signature': signature,
     },
-    body: JSON.stringify(body),
+    body: rawBody,
   })
   const payload = (await response.json().catch(() => ({}))) as {
     ok?: boolean
-    reservation_id?: string
     error?: string
+    payment?: { payment_id?: string; status?: string }
   }
-  return { ok: response.ok && payload.ok !== false, reservation_id: payload.reservation_id, error: payload.error }
+  return {
+    ok: response.ok && payload.ok !== false,
+    status: response.status,
+    payment_id: payload.payment?.payment_id,
+    payment_status: payload.payment?.status,
+    error: payload.error,
+  }
 }
 
 export async function spendMCreditsForBoost(input: SpendInput): Promise<MCreditsOrder> {
@@ -118,34 +167,47 @@ export async function spendMCreditsForBoost(input: SpendInput): Promise<MCredits
   const fetchImpl = input.fetchImpl ?? fetch
   const identity = input.identityToken.trim()
   const amountMinor = order.referenceAmountMinor
+  const orderRef = (input.authorizationOrderRef ?? '').trim()
+  if (!ORDER_REF_PATTERN.test(orderRef)) {
+    order.state = 'FAILED'
+    MEMORY.set(order.orderId, { ...order })
+    throw new MCreditsGatewayError(
+      'MCREDITS_ORDER_REF_REQUIRED',
+      'M-Credits need the order reference authorized by the customer.',
+    )
+  }
+  let cfg: BridgeConfig
+  try {
+    cfg = bridgeConfig()
+  } catch (cause) {
+    order.state = 'FAILED'
+    MEMORY.set(order.orderId, { ...order })
+    throw cause
+  }
   let reservationId: string | null = null
   try {
-    const reserved = await postMCredits(
-      '/api/public/mcredits/reserve',
+    const reserved = await postBridge(
+      BRIDGE.reserve,
       {
-        merchant_order_ref: order.orderId,
+        merchant_order_ref: orderRef,
         amount_minor: amountMinor,
-        currency: 'USD',
+        customer_authorization: identity,
+        payment_rail: 'M_CREDITS',
         item: input.serviceId,
       },
-      identity,
+      cfg,
       fetchImpl,
     )
-    if (!reserved.ok || !reserved.reservation_id) {
+    if (!reserved.ok || !reserved.payment_id) {
       throw new MCreditsGatewayError(reserved.error || 'MCREDITS_RESERVE_FAILED', 'M-Credits could not reserve this purchase.')
     }
-    reservationId = reserved.reservation_id
+    reservationId = reserved.payment_id
     order.reservationId = reservationId
     order.state = 'RESERVED'
     MEMORY.set(order.orderId, { ...order })
 
-    const confirmed = await postMCredits(
-      '/api/public/mcredits/confirm',
-      { reservation_id: reservationId, merchant_order_ref: order.orderId },
-      identity,
-      fetchImpl,
-    )
-    if (!confirmed.ok) {
+    const confirmed = await postBridge(BRIDGE.confirm, { payment_id: reservationId }, cfg, fetchImpl)
+    if (!confirmed.ok || (confirmed.payment_status && confirmed.payment_status !== 'CONFIRMED')) {
       throw new MCreditsGatewayError(confirmed.error || 'MCREDITS_CONFIRM_FAILED', 'M-Credits could not confirm this purchase.')
     }
 
@@ -199,10 +261,10 @@ export async function spendMCreditsForBoost(input: SpendInput): Promise<MCredits
     return order
   } catch (cause) {
     if (reservationId) {
-      await postMCredits(
-        '/api/public/mcredits/release',
-        { reservation_id: reservationId, merchant_order_ref: order.orderId },
-        identity,
+      await postBridge(
+        BRIDGE.release,
+        { payment_id: reservationId, reason: 'DEX_FULFILMENT_FAILED' },
+        cfg,
         fetchImpl,
       ).catch(() => ({ ok: false }))
       order.state = 'RELEASED'

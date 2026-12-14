@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFeaturedOrder, persistFeaturedOrderDurably } from 'lib/featured-placement/orderStore'
 import { clearMCreditsOrdersForTests, getMCreditsOrder, spendMCreditsForBoost } from 'lib/mcredits/checkout'
 import {
@@ -67,7 +67,7 @@ vi.mock('lib/monetization/trendBoostOrders', () => ({
 function ledger(ok = true) {
   return vi.fn(async (url: string) => {
     if (String(url).includes('/reserve')) {
-      return new Response(JSON.stringify({ ok: true, reservation_id: 'res_1' }), { status: 200 })
+      return new Response(JSON.stringify({ ok: true, payment: { payment_id: 'pay_1', status: 'RESERVED' } }), { status: 200 })
     }
     if (String(url).includes('/confirm')) {
       return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 400 })
@@ -75,6 +75,13 @@ function ledger(ok = true) {
     return new Response(JSON.stringify({ ok: true }), { status: 200 })
   })
 }
+
+const AUTH_REF = '0xabc:featured:default'
+
+beforeEach(() => {
+  process.env.NEXT_PUBLIC_MARCO_PAY_APPLICATION = 'app_dextest1234'
+  process.env.MARCO_PAY_API_KEY = 'test_merchant_secret'
+})
 
 describe('M-Credits Boost payment activation', () => {
   afterEach(() => {
@@ -115,6 +122,7 @@ describe('M-Credits Boost payment activation', () => {
       projectId: 'mm72',
       buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
       serviceId: 'featured',
+        authorizationOrderRef: AUTH_REF,
       identityToken: 'passport_session_test',
       fetchImpl: fetchImpl as unknown as typeof fetch,
     })
@@ -133,7 +141,7 @@ describe('M-Credits Boost payment activation', () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (String(url).includes('/reserve')) {
         await gate
-        return new Response(JSON.stringify({ ok: true, reservation_id: 'res_1' }), { status: 200 })
+        return new Response(JSON.stringify({ ok: true, payment: { payment_id: 'pay_1', status: 'RESERVED' } }), { status: 200 })
       }
       return new Response(JSON.stringify({ ok: true }), { status: 200 })
     })
@@ -141,6 +149,7 @@ describe('M-Credits Boost payment activation', () => {
       projectId: 'mm72',
       buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
       serviceId: 'trend-boost' as const,
+      authorizationOrderRef: AUTH_REF,
       identityToken: 'passport_session_test',
       fetchImpl: fetchImpl as unknown as typeof fetch,
     }
@@ -157,6 +166,7 @@ describe('M-Credits Boost payment activation', () => {
       projectId: 'mm72',
       buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
       serviceId: 'trend-boost' as const,
+      authorizationOrderRef: AUTH_REF,
       identityToken: 'passport_session_test',
       fetchImpl: fetchImpl as unknown as typeof fetch,
     }
@@ -174,6 +184,7 @@ describe('M-Credits Boost payment activation', () => {
         projectId: 'mm72',
         buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
         serviceId: 'featured',
+        authorizationOrderRef: AUTH_REF,
         identityToken: 'passport_session_test',
         fetchImpl: failing as unknown as typeof fetch,
       }),
@@ -182,6 +193,7 @@ describe('M-Credits Boost payment activation', () => {
       projectId: 'mm72',
       buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
       serviceId: 'featured',
+        authorizationOrderRef: AUTH_REF,
       identityToken: 'passport_session_test',
       fetchImpl: ledger() as unknown as typeof fetch,
     })
@@ -196,6 +208,7 @@ describe('M-Credits Boost payment activation', () => {
         projectId: 'mm72',
         buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
         serviceId: 'trend-boost',
+        authorizationOrderRef: AUTH_REF,
         identityToken: 'passport_session_test',
         fetchImpl: ledger() as unknown as typeof fetch,
       }),
@@ -216,6 +229,7 @@ describe('M-Credits Boost payment activation', () => {
         projectId: 'eyed',
         buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
         serviceId: 'featured-pool',
+        authorizationOrderRef: AUTH_REF,
         identityToken: 'passport_session_test',
         fetchImpl: ledger() as unknown as typeof fetch,
       }),

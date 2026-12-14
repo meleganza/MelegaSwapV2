@@ -57,6 +57,7 @@ const handler: NextApiHandler = async (req, res) => {
       packageId: body.packageId ? String(body.packageId) : null,
       targetId: body.targetId ? String(body.targetId) : null,
       identityToken: identityToken || body.identityToken || null,
+      authorizationOrderRef: body.authorizationOrderRef ? String(body.authorizationOrderRef) : null,
     })
     return res.status(order.state === 'FULFILLED' ? 201 : 409).json({
       order: {
@@ -71,7 +72,13 @@ const handler: NextApiHandler = async (req, res) => {
   } catch (cause) {
     const code = cause instanceof MCreditsGatewayError ? cause.code : 'MCREDITS_UNAVAILABLE'
     const status =
-      code === 'MCREDITS_IDENTITY_REQUIRED' ? 401 : code === 'SERVICE_NOT_FULFILLABLE' ? 409 : 503
+      code === 'MCREDITS_IDENTITY_REQUIRED'
+        ? 401
+        : code === 'MCREDITS_ORDER_REF_REQUIRED'
+          ? 400
+          : code === 'SERVICE_NOT_FULFILLABLE'
+            ? 409
+            : 503
     return res.status(status).json({
       error: code,
       message: cause instanceof Error ? cause.message : 'M-Credits are temporarily unavailable.',

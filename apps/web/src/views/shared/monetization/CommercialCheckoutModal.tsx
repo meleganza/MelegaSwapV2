@@ -2275,8 +2275,9 @@ export const CommercialCheckoutModal: React.FC<Props> = ({
           setStatus('debiting')
           setWalletStage('confirm')
           setQuoteSummary('Debiting M-Credits through MARCO Passport')
+          const authorizationOrderRef = `${bound.tokenAddress}:${service}:${selectedPackage?.id ?? 'default'}`
           const identityToken = await authorizeMCreditsSpendForOrder({
-            merchantOrderRef: `${bound.tokenAddress}:${service}:${selectedPackage?.id ?? 'default'}`,
+            merchantOrderRef: authorizationOrderRef,
             maxAmountMinor: quote.amountMinor,
           })
           const response = await fetch('/api/mcredits/orders', {
@@ -2293,6 +2294,7 @@ export const CommercialCheckoutModal: React.FC<Props> = ({
               serviceId: service,
               packageId: selectedPackage?.id,
               targetId: service === 'featured-farm' ? farmTarget : service === 'featured-pool' ? poolTarget : null,
+              authorizationOrderRef,
             }),
           })
           const payload = await response.json()
