@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearMCreditsOrdersForTests, spendMCreditsForBoost } from 'lib/mcredits/checkout'
 import { readFileSync } from 'fs'
 import path from 'path'
@@ -51,6 +51,11 @@ vi.mock('lib/monetization/trendBoostOrders', () => ({
   persistTrendBoostOrderDurably: async (order: any) => order,
 }))
 
+beforeEach(() => {
+  process.env.NEXT_PUBLIC_MARCO_PAY_APPLICATION = 'app_dextest1234'
+  process.env.MARCO_PAY_API_KEY = 'test_merchant_secret'
+})
+
 describe('M-Credits separation', () => {
   afterEach(() => {
     clearMCreditsOrdersForTests()
@@ -76,7 +81,7 @@ describe('M-Credits separation', () => {
   it('reserve+confirm fulfils once and failure releases the reservation', async () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (String(url).includes('/reserve')) {
-        return new Response(JSON.stringify({ ok: true, reservation_id: 'res_1' }), { status: 200 })
+        return new Response(JSON.stringify({ ok: true, payment: { payment_id: 'res_1', status: 'RESERVED' } }), { status: 200 })
       }
       if (String(url).includes('/confirm')) {
         return new Response(JSON.stringify({ ok: true }), { status: 200 })
@@ -87,6 +92,7 @@ describe('M-Credits separation', () => {
       projectId: 'mm72',
       buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
       serviceId: 'trend-boost',
+      authorizationOrderRef: '0xabc:trend-boost:default',
       identityToken: 'passport_session_test',
       fetchImpl: fetchImpl as unknown as typeof fetch,
     })
@@ -97,7 +103,7 @@ describe('M-Credits separation', () => {
 
     const failing = vi.fn(async (url: string) => {
       if (String(url).includes('/reserve')) {
-        return new Response(JSON.stringify({ ok: true, reservation_id: 'res_fail' }), { status: 200 })
+        return new Response(JSON.stringify({ ok: true, payment: { payment_id: 'res_fail', status: 'RESERVED' } }), { status: 200 })
       }
       if (String(url).includes('/confirm')) {
         return new Response(JSON.stringify({ ok: false, error: 'INSUFFICIENT' }), { status: 400 })
@@ -112,6 +118,7 @@ describe('M-Credits separation', () => {
         projectId: 'mm72-fail',
         buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
         serviceId: 'trend-boost',
+      authorizationOrderRef: '0xabc:trend-boost:default',
         identityToken: 'passport_session_test',
         fetchImpl: failing as unknown as typeof fetch,
       }),
@@ -125,6 +132,7 @@ describe('M-Credits separation', () => {
         projectId: 'mm72',
         buyerWallet: '0x8fc8ac2af31c67c704da79dc454a6a29507f8fed',
         serviceId: 'trend-boost',
+      authorizationOrderRef: '0xabc:trend-boost:default',
         identityToken: 'mpk_live_not_a_real_secret',
       }),
     ).rejects.toMatchObject({ code: 'MCREDITS_SECRET_REJECTED' })
