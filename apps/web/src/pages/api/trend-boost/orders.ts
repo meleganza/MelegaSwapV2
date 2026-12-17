@@ -80,7 +80,10 @@ const handler: NextApiHandler = async (req, res) => {
         return res.status(400).json({ error: 'projectId and buyerWallet required' })
       }
       if (!ASSETS.has(paymentAsset)) return res.status(400).json({ error: 'unsupported paymentAsset' })
+      // Sponsored Search is sold through the same order book with its own packages.
+      const serviceId = body.serviceId === 'sponsored-research' ? 'sponsored-research' : 'trend-boost'
       const order = createTrendBoostOrder({
+        serviceId,
         projectId,
         projectSlug: body.projectSlug ? String(body.projectSlug) : null,
         projectContract: body.projectContract ? String(body.projectContract) : null,

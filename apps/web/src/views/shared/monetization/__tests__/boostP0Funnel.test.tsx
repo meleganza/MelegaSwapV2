@@ -79,8 +79,8 @@ describe('Boost P0 behaviour',()=>{
   expect(requests.some(x=>x.includes('/orders')||x.includes('/claim'))).toBe(false)
  })
  it('keeps activation-pending services visibly pending and blocked at review',async()=>{
-  await open('sponsored-research')
-  for (const id of ['sponsored-research', 'featured-farm', 'featured-pool']) expect(screen.getByTestId('commercial-service-'+id).textContent).toContain('Activation pending')
+  await open('featured-pool')
+  for (const id of ['featured-farm', 'featured-pool']) expect(screen.getByTestId('commercial-service-'+id).textContent).toContain('Activation pending')
   next();next();next();next()
   expect(screen.getByTestId('commercial-step-review').textContent).toContain('awaiting production activation')
   expect(requests.some(x=>x.includes('/orders'))).toBe(false)
