@@ -20,8 +20,13 @@ const handler: NextApiHandler = async (req, res) => {
       placements: [],
     })
   }
-  const placements = listActiveTrendBoostOrders().map((order) => ({
+  // Trend Boost and Sponsored Search share the order book; each surface reads its own service.
+  const requested = req.query.service === 'sponsored-research' ? 'sponsored-research' : 'trend-boost'
+  const placements = listActiveTrendBoostOrders()
+    .filter((order) => (order.serviceId ?? 'trend-boost') === requested)
+    .map((order) => ({
     orderId: order.orderId,
+    serviceId: order.serviceId ?? 'trend-boost',
     projectId: order.projectId,
     projectSlug: order.projectSlug,
     projectContract: order.projectContract,

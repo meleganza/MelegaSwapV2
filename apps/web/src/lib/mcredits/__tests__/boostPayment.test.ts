@@ -218,12 +218,12 @@ describe('M-Credits Boost payment activation', () => {
   it('K. production-enabled services bind the canonical fulfillment pipelines', () => {
     expect(canAcceptMCreditsPayment('featured')).toBe(true)
     expect(canAcceptMCreditsPayment('trend-boost')).toBe(true)
+    expect(canAcceptMCreditsPayment('sponsored-research')).toBe(true)
   })
 
   it('L. genuinely unavailable services cannot charge the user', async () => {
     expect(canAcceptMCreditsPayment('featured-pool')).toBe(false)
     expect(canAcceptMCreditsPayment('featured-farm')).toBe(false)
-    expect(canAcceptMCreditsPayment('sponsored-research')).toBe(false)
     await expect(
       spendMCreditsForBoost({
         projectId: 'eyed',

@@ -8,10 +8,7 @@ export type VisibilityRuntimeCapability = {
 export const VISIBILITY_RUNTIME: Record<string, VisibilityRuntimeCapability> = {
   featured: { live: true, reason: null },
   'trend-boost': { live: true, reason: null },
-  'sponsored-research': {
-    live: false,
-    reason: 'Featured Research settlement and placement fulfillment are awaiting production activation.',
-  },
+  'sponsored-research': { live: true, reason: null },
   'featured-farm': {
     live: false,
     reason: 'Featured Farm settlement and hero rotation fulfillment are awaiting production activation.',
@@ -54,7 +51,7 @@ export function visibilityCheckoutBlocker(args: {
   return null
 }
 
-const MCREDITS_FULFILLABLE_SERVICES = new Set(['featured', 'trend-boost'])
+const MCREDITS_FULFILLABLE_SERVICES = new Set(['featured', 'trend-boost', 'sponsored-research'])
 
 /** M-Credits may charge only when the selected service has a real fulfillment pipeline. */
 export function canAcceptMCreditsPayment(service: string | null): boolean {

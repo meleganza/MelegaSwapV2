@@ -117,7 +117,7 @@ describe('M-Credits Boost funnel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Detect token' }))
     await screen.findByText('Project Page @mm72')
     fireEvent.click(screen.getByTestId('commercial-checkout-next'))
-    fireEvent.click(screen.getByTestId('commercial-service-sponsored-research'))
+    fireEvent.click(screen.getByTestId('commercial-service-featured-pool'))
     fireEvent.click(screen.getByTestId('commercial-checkout-next'))
     fireEvent.click(screen.getByTestId('commercial-checkout-next'))
     fireEvent.click(screen.getByTestId('commercial-checkout-next'))
