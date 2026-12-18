@@ -87,7 +87,7 @@ describe('MARCO Passport PRO referral transport', () => {
         listed_price_minor: '10000',
         discount_minor: '1000',
         net_paid_minor: '9000',
-        commission_amount_minor: '3000',
+        commission_amount_minor: '2700',
       }))
     })
     await expect(quoteMarcoReferralForCheckout({
@@ -96,7 +96,7 @@ describe('MARCO Passport PRO referral transport', () => {
       destinationRef: 'melega-dex',
       campaignRef: 'launch-2026',
       fetchImpl: fetchImpl as unknown as typeof fetch,
-    })).resolves.toMatchObject({ net_paid_minor: '9000', commission_amount_minor: '3000' })
+    })).resolves.toMatchObject({ net_paid_minor: '9000', commission_amount_minor: '2700' })
   })
 
   it('expires attribution after 30 days', () => {
@@ -166,7 +166,7 @@ describe('MARCO Passport PRO referral transport', () => {
       listed_price_minor: '2900',
       discount_minor: '290',
       net_paid_minor: '2610',
-      commission_amount_base: '870',
+      commission_amount_base: '783',
       commission_asset: 'MARCO',
     })))
     await expect(quoteMarcoReferralForCheckout({
@@ -176,12 +176,12 @@ describe('MARCO Passport PRO referral transport', () => {
     })).resolves.toMatchObject({
       referral_code: 'founder-1',
       net_paid_minor: '2610',
-      commission_amount_minor: '870',
+      commission_amount_minor: '783',
       commission_asset: 'MARCO',
     })
   })
 
-  it('rejects a quote that is not 10% off, not 30% of nominal, or paid in M-Credits', async () => {
+  it('rejects a quote that is not 10% off, not 30% of the net, or paid in M-Credits', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
       ok: true,
       referral_code: 'founder-1',
@@ -189,7 +189,7 @@ describe('MARCO Passport PRO referral transport', () => {
       listed_price_minor: '2900',
       discount_minor: '290',
       net_paid_minor: '2610',
-      commission_amount_base: '870',
+      commission_amount_base: '783',
       commission_asset: 'M-CREDITS',
     })))
     await expect(quoteMarcoReferralForCheckout({
@@ -213,7 +213,10 @@ describe('MARCO Passport PRO referral transport', () => {
         expect(ref).toBeNull()
       }
     }
-    expect(dexReferralCatalogRef('trend_1h')).toBeNull()
-    expect(dexReferralCatalogRef('featured_24h')).toBeNull()
+    for (const id of ['trend_1h', 'trend_3h', 'trend_12h', 'trend_24h', 'featured_24h', 'featured_72h', 'featured_1m']) {
+      expect(dexReferralCatalogRef(id)).toBe(`mpp_ref_dex_${id}`)
+    }
+    // Sponsored Search is not in the Passport referral catalog yet: listed price, no invented ref.
+    expect(dexReferralCatalogRef('research_24h')).toBeNull()
   })
 })
