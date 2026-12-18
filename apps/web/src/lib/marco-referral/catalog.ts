@@ -1,20 +1,26 @@
 /**
- * DEX products published LIVE by the Passport manifest
- * (`work_with_marco` on GET /api/public/machine/manifest, audited 2026-10-21).
- * Other DEX packages stay on sale at their listed price and are not given
- * invented catalog refs.
+ * DEX packages published in the MARCO Passport referral catalog
+ * (public.marco_pay_products, app_sedafoqw6qlxyxb9l8ds). Verified live on
+ * GET /api/public/referral/quote (2026-12-18): every Trend Boost and Featured
+ * package quotes; Sponsored Search is added here only once Passport publishes it.
+ * Packages without a catalog ref stay on sale at their listed price.
  */
 export const PASSPORT_PUBLISHED_DEX_CATALOG = {
+  trend_1h: { catalogRef: 'mpp_ref_dex_trend_1h', listedUsdMinor: '900' },
+  trend_3h: { catalogRef: 'mpp_ref_dex_trend_3h', listedUsdMinor: '1900' },
   trend_6h: { catalogRef: 'mpp_ref_dex_trend_6h', listedUsdMinor: '2900' },
+  trend_12h: { catalogRef: 'mpp_ref_dex_trend_12h', listedUsdMinor: '4900' },
+  trend_24h: { catalogRef: 'mpp_ref_dex_trend_24h', listedUsdMinor: '7900' },
+  featured_24h: { catalogRef: 'mpp_ref_dex_featured_24h', listedUsdMinor: '2900' },
+  featured_72h: { catalogRef: 'mpp_ref_dex_featured_72h', listedUsdMinor: '5900' },
   featured_1w: { catalogRef: 'mpp_ref_dex_featured_1w', listedUsdMinor: '9900' },
+  featured_1m: { catalogRef: 'mpp_ref_dex_featured_1m', listedUsdMinor: '24900' },
 } as const
 
-export const DEX_REFERRAL_CATALOG_BY_PACKAGE: Readonly<Record<string, string>> = {
-  trend_6h: PASSPORT_PUBLISHED_DEX_CATALOG.trend_6h.catalogRef,
-  featured_1w: PASSPORT_PUBLISHED_DEX_CATALOG.featured_1w.catalogRef,
-}
+export const DEX_REFERRAL_CATALOG_BY_PACKAGE: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PASSPORT_PUBLISHED_DEX_CATALOG).map(([packageId, entry]) => [packageId, entry.catalogRef]),
+)
 
 export function dexReferralCatalogRef(packageId: string | null | undefined): string | null {
   return packageId ? DEX_REFERRAL_CATALOG_BY_PACKAGE[packageId] ?? null : null
 }
-

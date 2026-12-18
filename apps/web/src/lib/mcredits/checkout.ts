@@ -3,6 +3,9 @@ import {
   getMarcoPayApplicationRef,
   getMarcoPayMerchantApiKey,
 } from 'lib/marco-pay/contract'
+import { resolveMarcoPayWebhookSecret } from 'lib/marco-pay/connectionGrant'
+import { dexReferralCatalogRef } from 'lib/marco-referral/catalog'
+import { normalizeMarcoReferralCode, quoteMarcoReferralForCheckout } from 'lib/marco-referral/client'
 import {
   createFeaturedOrder,
   persistFeaturedOrderDurably,
@@ -39,6 +42,9 @@ export type MCreditsOrder = {
   projectId: string
   buyerWallet: string
   referenceAmountMinor: string
+  listedAmountMinor?: string
+  referralCode?: string | null
+  referralDiscountMinor?: string | null
   createdAt: string
 }
 
@@ -57,6 +63,12 @@ type SpendInput = {
    * reserve must use the same reference.
    */
   authorizationOrderRef?: string | null
+  /** Optional Passport PRO referral (first-touch ?ref= code). MARCO verifies it before any spend. */
+  referralCode?: string | null
+  referralDestination?: string | null
+  referralCampaign?: string | null
+  /** The amount the customer's spend grant was issued for; a different server price is refused before any spend. */
+  expectedAmountMinor?: string | null
   fetchImpl?: typeof fetch
 }
 
@@ -77,15 +89,22 @@ const BRIDGE = {
 
 const ORDER_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{5,119}$/
 
-type BridgeConfig = { applicationRef: string; secret: string }
+type BridgeConfig = { applicationRef: string; secrets: string[]; merchantApiKey: string | null }
 
-function bridgeConfig(): BridgeConfig {
+/**
+ * MP125: the bridge verifies the HMAC with the application's MARCO Pay signing
+ * secret (the webhook endpoint secret). The merchant API key is kept as a
+ * fallback signer and as the Bearer credential, so an older binding keeps working.
+ */
+async function bridgeConfig(): Promise<BridgeConfig> {
   const applicationRef = getMarcoPayApplicationRef()
-  const secret = getMarcoPayMerchantApiKey()
-  if (!applicationRef || !secret) {
+  const webhookSecret = await resolveMarcoPayWebhookSecret().catch(() => null)
+  const merchantApiKey = getMarcoPayMerchantApiKey()
+  const secrets = [webhookSecret, merchantApiKey].filter((v, i, all): v is string => !!v && all.indexOf(v) === i)
+  if (!applicationRef || secrets.length === 0) {
     throw new MCreditsGatewayError('MCREDITS_MERCHANT_NOT_CONFIGURED', 'M-Credits merchant credentials are not configured.')
   }
-  return { applicationRef, secret }
+  return { applicationRef, secrets, merchantApiKey }
 }
 
 /** Merchant signature: HMAC-SHA256 over `v1.<timestamp>.<rawBody>`, sent as `v1=<hex>`. */
@@ -102,19 +121,25 @@ async function postBridge(
   fetchImpl: typeof fetch,
 ): Promise<{ ok: boolean; status: number; payment_id?: string; payment_status?: string; error?: string }> {
   const rawBody = JSON.stringify(body)
-  const { timestamp, signature } = signMCreditsBridgeRequest(rawBody, cfg.secret, Math.floor(Date.now() / 1000))
-  const response = await fetchImpl(`${marcoOrigin()}${path}`, {
-    method: 'POST',
-    headers: {
-      accept: 'application/json',
-      'content-type': 'application/json',
-      authorization: `Bearer ${cfg.secret}`,
-      'marco-application': cfg.applicationRef,
-      'marco-timestamp': timestamp,
-      'marco-signature': signature,
-    },
-    body: rawBody,
-  })
+  let response: Response | null = null
+  for (const secret of cfg.secrets) {
+    const { timestamp, signature } = signMCreditsBridgeRequest(rawBody, secret, Math.floor(Date.now() / 1000))
+    response = await fetchImpl(`${marcoOrigin()}${path}`, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        ...(cfg.merchantApiKey ? { authorization: `Bearer ${cfg.merchantApiKey}` } : {}),
+        'marco-application': cfg.applicationRef,
+        'marco-timestamp': timestamp,
+        'marco-signature': signature,
+      },
+      body: rawBody,
+    })
+    // Only an authentication refusal moves on to the next signer; nothing was reserved.
+    if (response.status !== 401 && response.status !== 403) break
+  }
+  if (!response) return { ok: false, status: 0, error: 'MCREDITS_MERCHANT_NOT_CONFIGURED' }
   const payload = (await response.json().catch(() => ({}))) as {
     ok?: boolean
     error?: string
@@ -143,7 +168,39 @@ export async function spendMCreditsForBoost(input: SpendInput): Promise<MCredits
     input.serviceId === 'featured'
       ? getFeaturedPackage(input.packageId)
       : getVisibilityPackage(input.serviceId as VisibilityProductId, input.packageId)
-  const idempotencyKey = `${input.buyerWallet.toLowerCase()}|${input.serviceId}|${pkg.id}|${input.projectId}`
+  const orderRef = (input.authorizationOrderRef ?? '').trim()
+  if (!ORDER_REF_PATTERN.test(orderRef)) {
+    throw new MCreditsGatewayError(
+      'MCREDITS_ORDER_REF_REQUIRED',
+      'M-Credits need the order reference authorized by the customer.',
+    )
+  }
+  const fetchImpl = input.fetchImpl ?? fetch
+  const listedMinor = String(Math.round(pkg.usdPrice * 100))
+  // Passport PRO referral: MARCO prices it (10% off the listed price) and refuses a mismatch.
+  const referralCode = input.referralCode ? normalizeMarcoReferralCode(input.referralCode) : null
+  const catalogRef = referralCode ? dexReferralCatalogRef(String(pkg.id)) : null
+  let amountMinor = listedMinor
+  let referralDiscountMinor: string | null = null
+  if (referralCode && catalogRef) {
+    const quote = await quoteMarcoReferralForCheckout({
+      code: referralCode,
+      catalogRef,
+      destinationRef: input.referralDestination ?? null,
+      campaignRef: input.referralCampaign ?? null,
+      fetchImpl,
+    })
+    if (!quote || quote.listed_price_minor !== listedMinor) {
+      throw new MCreditsGatewayError('REFERRAL_NOT_VERIFIED', 'This referral discount could not be confirmed. Nothing was spent.')
+    }
+    amountMinor = quote.net_paid_minor
+    referralDiscountMinor = quote.discount_minor
+  }
+  if (input.expectedAmountMinor && input.expectedAmountMinor !== amountMinor) {
+    throw new MCreditsGatewayError('AMOUNT_MISMATCH', 'The M-Credits price changed. Review the order and try again.')
+  }
+  // One customer authorization = one order reference: it is the idempotency key.
+  const idempotencyKey = `${input.buyerWallet.toLowerCase()}|${orderRef}`
   const existingId = IDEMPOTENCY.get(idempotencyKey)
   const existing = existingId ? MEMORY.get(existingId) : null
   if (existing?.state === 'FULFILLED') return existing
@@ -159,26 +216,18 @@ export async function spendMCreditsForBoost(input: SpendInput): Promise<MCredits
     packageId: String(pkg.id),
     projectId: input.projectId,
     buyerWallet: input.buyerWallet.toLowerCase(),
-    referenceAmountMinor: String(Math.round(pkg.usdPrice * 100)),
+    referenceAmountMinor: amountMinor,
+    listedAmountMinor: listedMinor,
+    referralCode: catalogRef ? referralCode : null,
+    referralDiscountMinor,
     createdAt: now,
   }
   MEMORY.set(order.orderId, order)
   IDEMPOTENCY.set(idempotencyKey, order.orderId)
-  const fetchImpl = input.fetchImpl ?? fetch
   const identity = input.identityToken.trim()
-  const amountMinor = order.referenceAmountMinor
-  const orderRef = (input.authorizationOrderRef ?? '').trim()
-  if (!ORDER_REF_PATTERN.test(orderRef)) {
-    order.state = 'FAILED'
-    MEMORY.set(order.orderId, { ...order })
-    throw new MCreditsGatewayError(
-      'MCREDITS_ORDER_REF_REQUIRED',
-      'M-Credits need the order reference authorized by the customer.',
-    )
-  }
   let cfg: BridgeConfig
   try {
-    cfg = bridgeConfig()
+    cfg = await bridgeConfig()
   } catch (cause) {
     order.state = 'FAILED'
     MEMORY.set(order.orderId, { ...order })
@@ -194,6 +243,14 @@ export async function spendMCreditsForBoost(input: SpendInput): Promise<MCredits
         customer_authorization: identity,
         payment_rail: 'M_CREDITS',
         item: input.serviceId,
+        ...(catalogRef && referralCode
+          ? {
+              referral_code: referralCode,
+              catalog_ref: catalogRef,
+              destination_ref: input.referralDestination ?? null,
+              campaign_ref: input.referralCampaign ?? null,
+            }
+          : {}),
       },
       cfg,
       fetchImpl,

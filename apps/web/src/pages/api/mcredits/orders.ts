@@ -11,6 +11,19 @@ const SERVICES = new Set<MarcoPayOrder['serviceId']>([
   'featured-pool',
 ])
 
+const CONFLICT_CODES = new Set([
+  'SERVICE_NOT_FULFILLABLE',
+  'AMOUNT_MISMATCH',
+  'REFERRAL_NOT_VERIFIED',
+  'INSUFFICIENT_BALANCE',
+  'INVALID_ORDER_REF',
+  'MCREDITS_IN_FLIGHT',
+])
+
+function optionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
 const handler: NextApiHandler = async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store')
   if (req.method === 'GET') {
@@ -57,7 +70,12 @@ const handler: NextApiHandler = async (req, res) => {
       packageId: body.packageId ? String(body.packageId) : null,
       targetId: body.targetId ? String(body.targetId) : null,
       identityToken: identityToken || body.identityToken || null,
-      authorizationOrderRef: body.authorizationOrderRef ? String(body.authorizationOrderRef) : null,
+      // The order reference the customer's Passport spend grant is bound to.
+      authorizationOrderRef: optionalString(body.authorizationOrderRef) ?? optionalString(body.merchantOrderRef),
+      referralCode: optionalString(body.referralCode),
+      referralDestination: optionalString(body.referralDestination),
+      referralCampaign: optionalString(body.referralCampaign),
+      expectedAmountMinor: optionalString(body.amountMinor),
     })
     return res.status(order.state === 'FULFILLED' ? 201 : 409).json({
       order: {
@@ -65,6 +83,9 @@ const handler: NextApiHandler = async (req, res) => {
         state: order.state,
         serviceId: order.serviceId,
         packageId: order.packageId,
+        amountMinor: order.referenceAmountMinor,
+        referralApplied: Boolean(order.referralCode),
+        referralDiscountMinor: order.referralDiscountMinor ?? null,
       },
       payment_id: null,
       approval_url: null,
@@ -76,7 +97,7 @@ const handler: NextApiHandler = async (req, res) => {
         ? 401
         : code === 'MCREDITS_ORDER_REF_REQUIRED'
           ? 400
-          : code === 'SERVICE_NOT_FULFILLABLE'
+          : CONFLICT_CODES.has(code) || code.startsWith('AUTHORIZATION_')
             ? 409
             : 503
     return res.status(status).json({

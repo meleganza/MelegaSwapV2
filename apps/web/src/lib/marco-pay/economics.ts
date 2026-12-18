@@ -1,11 +1,11 @@
 /**
  * Passport PRO checkout economics for Melega DEX.
  *
- * Published Passport basis, read 2026-10-21 from referral resolve and the
- * signed webhook contract: 10% off the listed price, referrer commission 30%
- * of the nominal pre-discount value, same asset (MARCO). On a listed 100 that
- * is discount 10, paid 90, referrer accrual 30. M-Credits cashback
- * stays a separate ledger.
+ * Live Passport contract (GET /api/public/referral/contract, re-read 2026-12-17):
+ * 10% off the listed price; referrer commission 30% of the NET amount actually
+ * paid (reward_basis NET_AMOUNT_ACTUALLY_PAID), paid in the asset the customer
+ * used. On a listed 100 that is discount 10, paid 90, referrer 27. Mcredits
+ * cashback stays a separate ledger.
  */
 
 export const PASSPORT_PRO_CUSTOMER_DISCOUNT_BPS = 1_000
@@ -37,13 +37,14 @@ export function passportProNetMinor(listedPriceMinor: string): string {
 }
 
 export function passportProCommissionMinor(listedPriceMinor: string): string {
-  return bpsOfMinor(listedPriceMinor, PASSPORT_PRO_COMMISSION_BPS)
+  return bpsOfMinor(passportProNetMinor(listedPriceMinor), PASSPORT_PRO_COMMISSION_BPS)
 }
 
 /** M-Credits, USD, or any other asset is not the PRO commission asset. */
 export function isSameAssetProCommission(asset: string | null | undefined): boolean {
   if (asset == null || asset.trim() === '') return true
-  return asset.trim().toUpperCase() === PASSPORT_PRO_COMMISSION_ASSET
+  // Passport quotes the asset as SAME_AS_PAYMENT_ASSET: MARCO on MARCO Pay, Mcredits on Mcredits.
+  return [PASSPORT_PRO_COMMISSION_ASSET, 'SAME_AS_PAYMENT_ASSET', 'M_CREDITS'].includes(asset.trim().toUpperCase())
 }
 
 /** Passport quote wire fields. Mapped here so callers do not pass the quote object through. */
@@ -82,7 +83,7 @@ export function assertPassportProEconomics(input: {
   if (discountMinor !== passportProDiscountMinor(listedPriceMinor)) throw new Error('DISCOUNT_NOT_10_PERCENT')
   if (netPaidMinor !== (BigInt(listedPriceMinor) - BigInt(discountMinor)).toString()) throw new Error('NET_MISMATCH')
   if (commissionAmountMinor !== passportProCommissionMinor(listedPriceMinor)) {
-    throw new Error('COMMISSION_NOT_30_PERCENT_OF_NOMINAL')
+    throw new Error('COMMISSION_NOT_30_PERCENT_OF_NET')
   }
   if (!isSameAssetProCommission(input.commissionAsset)) throw new Error('COMMISSION_ASSET_MISMATCH')
   return {
@@ -96,7 +97,7 @@ export function assertPassportProEconomics(input: {
 
 /**
  * Payable amount is the net only. Cashback and commission are not subtracted
- * again: cashback is M-Credits, and commission is accrued against nominal value.
+ * again: cashback is Mcredits, and commission is accrued on the net paid.
  */
 export function payableMinorAfterReferral(economics: PassportProEconomics): string {
   return economics.netPaidMinor
