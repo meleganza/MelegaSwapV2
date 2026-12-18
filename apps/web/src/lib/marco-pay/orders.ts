@@ -382,25 +382,29 @@ function reconcileEvent(order: MarcoPayOrder, event: MarcoPayCompletedEvent) {
     if (normalizeMarcoReferralCode(referral.referral_code) !== order.referralCode) throw new Error('REFERRAL_CODE_MISMATCH')
     if (referral.catalog_ref !== order.referralCatalogRef) throw new Error('REFERRAL_CATALOG_MISMATCH')
     if (referral.net_paid_minor !== order.referenceAmountMinor) throw new Error('ORDER_AMOUNT_MISMATCH')
-    // The commission is MARCO's own ledger fact, never charged by the DEX. When MARCO has not
-    // recorded it yet (commission_amount_base "0", e.g. a splitter payout awaiting its ledger row),
-    // the customer-side facts (list, discount, net) still gate activation; a recorded commission
-    // must be exactly 30% of the net.
-    const commissionRecorded = referral.commission_amount_base !== '0'
+    // The commission is MARCO's own ledger fact, never charged by the DEX. MARCO reports it either
+    // not yet recorded ("0", e.g. a splitter payout awaiting its ledger row), in USD minor units
+    // (30% of the net USD), or in base units of the asset actually paid (30% of marco_amount_minor
+    // for a MARCO payment). The customer-side facts (list, discount, net) always gate activation.
+    const reported = referral.commission_amount_base
+    const usdCommission = passportProCommissionMinor(referral.listed_price_minor)
+    const marcoCommission = /^\d+$/.test(event.marco_amount_minor)
+      ? ((BigInt(event.marco_amount_minor) * 3000n) / 10000n).toString()
+      : null
+    const inUsd = reported === usdCommission
+    if (reported !== '0' && !inUsd && reported !== marcoCommission) throw new Error('COMMISSION_NOT_30_PERCENT_OF_NET')
     const economics = assertPassportProEconomics({
       listedPriceMinor: referral.listed_price_minor,
       discountMinor: referral.discount_minor,
       netPaidMinor: referral.net_paid_minor,
-      commissionAmountMinor: commissionRecorded
-        ? referral.commission_amount_base
-        : passportProCommissionMinor(referral.listed_price_minor),
+      commissionAmountMinor: usdCommission,
       commissionAsset: referral.commission_asset,
     })
     if (order.listedPriceMinor && economics.listedPriceMinor !== order.listedPriceMinor) throw new Error('REFERRAL_PRICE_MISMATCH')
     if (order.referralDiscountMinor && economics.discountMinor !== order.referralDiscountMinor) {
       throw new Error('ORDER_AMOUNT_MISMATCH')
     }
-    if (commissionRecorded && order.commissionAmountMinor && economics.commissionAmountMinor !== order.commissionAmountMinor) {
+    if (inUsd && order.commissionAmountMinor && economics.commissionAmountMinor !== order.commissionAmountMinor) {
       throw new Error('COMMISSION_MISMATCH')
     }
   }
