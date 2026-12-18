@@ -199,8 +199,8 @@ export async function spendMCreditsForBoost(input: SpendInput): Promise<MCredits
   if (input.expectedAmountMinor && input.expectedAmountMinor !== amountMinor) {
     throw new MCreditsGatewayError('AMOUNT_MISMATCH', 'The M-Credits price changed. Review the order and try again.')
   }
-  // One customer authorization = one order reference: it is the idempotency key.
-  const idempotencyKey = `${input.buyerWallet.toLowerCase()}|${orderRef}`
+  // One customer authorization (order reference) for one purchase: both form the idempotency key.
+  const idempotencyKey = `${input.buyerWallet.toLowerCase()}|${orderRef}|${input.serviceId}|${pkg.id}|${input.projectId}`
   const existingId = IDEMPOTENCY.get(idempotencyKey)
   const existing = existingId ? MEMORY.get(existingId) : null
   if (existing?.state === 'FULFILLED') return existing
