@@ -26,7 +26,7 @@ import {
 } from 'lib/monetization/packages'
 import type { CommercialServiceId } from 'views/shared/monetization/commercialCheckoutTypes'
 import type { MarcoPayCompletedEvent, MarcoPayLifecycleEvent, MarcoPaySignedEvent } from './contract'
-import { assertPassportProEconomics, type PassportProEconomics } from './economics'
+import { assertPassportProEconomics, passportProCommissionMinor, type PassportProEconomics } from './economics'
 import { assertPaySettlementBinding, assertProvenGatewaySettlement } from './merchantRails'
 import { isCanonicalMarcoPaySettlementWallet, MARCO_PAY_SETTLEMENT_WALLET, usdCopiedToMarco } from './settlement'
 import { MARCO_PAY_CHAIN_ID } from './walletTransfer'
@@ -382,18 +382,25 @@ function reconcileEvent(order: MarcoPayOrder, event: MarcoPayCompletedEvent) {
     if (normalizeMarcoReferralCode(referral.referral_code) !== order.referralCode) throw new Error('REFERRAL_CODE_MISMATCH')
     if (referral.catalog_ref !== order.referralCatalogRef) throw new Error('REFERRAL_CATALOG_MISMATCH')
     if (referral.net_paid_minor !== order.referenceAmountMinor) throw new Error('ORDER_AMOUNT_MISMATCH')
+    // The commission is MARCO's own ledger fact, never charged by the DEX. When MARCO has not
+    // recorded it yet (commission_amount_base "0", e.g. a splitter payout awaiting its ledger row),
+    // the customer-side facts (list, discount, net) still gate activation; a recorded commission
+    // must be exactly 30% of the net.
+    const commissionRecorded = referral.commission_amount_base !== '0'
     const economics = assertPassportProEconomics({
       listedPriceMinor: referral.listed_price_minor,
       discountMinor: referral.discount_minor,
       netPaidMinor: referral.net_paid_minor,
-      commissionAmountMinor: referral.commission_amount_base,
+      commissionAmountMinor: commissionRecorded
+        ? referral.commission_amount_base
+        : passportProCommissionMinor(referral.listed_price_minor),
       commissionAsset: referral.commission_asset,
     })
     if (order.listedPriceMinor && economics.listedPriceMinor !== order.listedPriceMinor) throw new Error('REFERRAL_PRICE_MISMATCH')
     if (order.referralDiscountMinor && economics.discountMinor !== order.referralDiscountMinor) {
       throw new Error('ORDER_AMOUNT_MISMATCH')
     }
-    if (order.commissionAmountMinor && economics.commissionAmountMinor !== order.commissionAmountMinor) {
+    if (commissionRecorded && order.commissionAmountMinor && economics.commissionAmountMinor !== order.commissionAmountMinor) {
       throw new Error('COMMISSION_MISMATCH')
     }
   }
