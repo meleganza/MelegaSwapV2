@@ -8,7 +8,7 @@ import {
   quoteMarcoReferralForCheckout,
 } from '../client'
 import { dexReferralCatalogRef, PASSPORT_PUBLISHED_DEX_CATALOG } from '../catalog'
-import { FEATURED_PACKAGES, TREND_BOOST_PACKAGES } from 'lib/monetization/packages'
+import { FEATURED_PACKAGES, SPONSORED_RESEARCH_PACKAGES, TREND_BOOST_PACKAGES } from 'lib/monetization/packages'
 
 class MemoryStorage {
   private values = new Map<string, string>()
@@ -203,7 +203,7 @@ describe('MARCO Passport PRO referral transport', () => {
     expect(dexReferralCatalogRef('trend_6h')).toBe(PASSPORT_PUBLISHED_DEX_CATALOG.trend_6h.catalogRef)
     expect(dexReferralCatalogRef('featured_1w')).toBe(PASSPORT_PUBLISHED_DEX_CATALOG.featured_1w.catalogRef)
     const published = new Set<string>(Object.keys(PASSPORT_PUBLISHED_DEX_CATALOG))
-    for (const item of [...TREND_BOOST_PACKAGES, ...FEATURED_PACKAGES]) {
+    for (const item of [...TREND_BOOST_PACKAGES, ...FEATURED_PACKAGES, ...SPONSORED_RESEARCH_PACKAGES]) {
       const ref = dexReferralCatalogRef(item.id)
       if (published.has(item.id)) {
         const row = PASSPORT_PUBLISHED_DEX_CATALOG[item.id as keyof typeof PASSPORT_PUBLISHED_DEX_CATALOG]
@@ -216,7 +216,8 @@ describe('MARCO Passport PRO referral transport', () => {
     for (const id of ['trend_1h', 'trend_3h', 'trend_12h', 'trend_24h', 'featured_24h', 'featured_72h', 'featured_1m']) {
       expect(dexReferralCatalogRef(id)).toBe(`mpp_ref_dex_${id}`)
     }
-    // Sponsored Search is not in the Passport referral catalog yet: listed price, no invented ref.
-    expect(dexReferralCatalogRef('research_24h')).toBeNull()
+    expect(dexReferralCatalogRef('research_24h')).toBe('mpp_ref_dex_research_24h')
+    // Featured Farm / Pool are not in the Passport referral catalogue: listed price, no invented ref.
+    expect(dexReferralCatalogRef('featured_farm_24h')).toBeNull()
   })
 })
