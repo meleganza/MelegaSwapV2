@@ -1,6 +1,15 @@
-# MelegaSwap Frontend
+# MelegaSwap V2 Frontend
 
-This project contains the main features of the pancake application.
+This repository contains the MelegaSwap V2 frontend and SDK workspace for the [live Melega DEX interface](https://www.melega.finance/swap).
+
+## BNB Smart Chain deployment
+
+The production exchange operates on BNB Smart Chain mainnet (chain ID 56). The [frontend chain configuration](apps/web/src/config/chains.ts) includes BSC. The deployed V2 factory and router for this network are:
+
+| Role | BNB Smart Chain contract |
+| --- | --- |
+| Factory | [`0xb7E5848e1d0CB457f2026670fCb9BbdB7e9E039C`](https://bscscan.com/address/0xb7E5848e1d0CB457f2026670fCb9BbdB7e9E039C) |
+| Router | [`0xc25033218D181b27D4a2944Fbb04FC055da4EAB3`](https://bscscan.com/address/0xc25033218D181b27D4a2944Fbb04FC055da4EAB3) |
 
 If you want to contribute, please refer to the [contributing guidelines](./CONTRIBUTING.md) of this project.
 
