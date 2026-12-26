@@ -5,6 +5,7 @@ import {
   buildFeaturedQuote,
   hydrateFeaturedOrder,
   getFeaturedOrder,
+  getFeaturedPackage,
   isQuoteExpired,
   prepareFeaturedPayment,
   persistFeaturedOrderDurably,
@@ -12,6 +13,9 @@ import {
   updateFeaturedOrder,
   type FeaturedPayAsset,
 } from 'lib/featured-placement'
+import { openCryptoReferral } from 'lib/marco-referral/cryptoSale'
+import { CryptoReferralError, type CryptoReferral } from 'lib/marco-referral/cryptoSplit'
+import { reportOrderReferral } from 'lib/marco-referral/reportPending'
 import { verifyBscPaymentReceipt } from 'lib/monetization/verifyPaymentReceipt'
 
 async function fetchUnitPriceUsd(asset: FeaturedPayAsset): Promise<{ price: number | null; source: string }> {
@@ -82,6 +86,28 @@ const handler: NextApiHandler = async (req, res) => {
       if (price == null) {
         return res.status(503).json({ error: 'QUOTE_UNAVAILABLE', asset, source })
       }
+      // A quote always starts again from the list price of the package.
+      const listedUsd = getFeaturedPackage(order.packageId).usdPrice
+      let referral: CryptoReferral | null
+      try {
+        referral = await openCryptoReferral({
+          orderId,
+          asset,
+          referralCode: body.referralCode,
+          packageId: order.packageId,
+          listedUsd,
+          buyerWallet: order.buyerWallet,
+        })
+      } catch (e) {
+        if (!(e instanceof CryptoReferralError)) throw e
+        return res
+          .status(e.code === 'REFERRAL_NOT_APPLICABLE' ? 409 : 503)
+          .json({ error: e.code, message: e.message })
+      }
+      updateFeaturedOrder(orderId, {
+        referral,
+        usdReferenceAmount: referral ? Number(referral.netUsdMinor) / 100 : listedUsd,
+      })
       try {
         const quote = buildFeaturedQuote({
           orderId,
@@ -95,10 +121,22 @@ const handler: NextApiHandler = async (req, res) => {
           tokenAmount: quote.tokenAmount,
           quoteExpiration: quote.quoteExpiration,
           usdReferenceAmount: quote.usdReferenceAmount,
+          split: referral?.split ?? null,
         })
         const awaiting = updateFeaturedOrder(orderId, { state: 'AWAITING_WALLET' })
         if (awaiting) await persistFeaturedOrderDurably(awaiting)
-        return res.status(200).json({ quote, prepared })
+        return res.status(200).json({
+          quote,
+          prepared,
+          referral: referral
+            ? {
+                code: referral.code,
+                listedUsd,
+                netUsd: Number(referral.netUsdMinor) / 100,
+                split: referral.split,
+              }
+            : null,
+        })
       } catch (e) {
         return res.status(400).json({ error: e instanceof Error ? e.message : 'QUOTE_FAILED' })
       }
@@ -137,6 +175,7 @@ const handler: NextApiHandler = async (req, res) => {
         paymentAsset: current.paymentAsset,
         tokenAmountRaw: current.tokenAmountRaw,
         treasuryWallet: current.treasuryWallet,
+        split: current.referral?.split ?? null,
       })
       if (!validation.ok) {
         const failed = updateFeaturedOrder(orderId, {
@@ -161,7 +200,11 @@ const handler: NextApiHandler = async (req, res) => {
         transactionHash: body.transactionHash || current.transactionHash,
       })
       if (confirmed) await persistFeaturedOrderDurably(confirmed)
-      return res.status(200).json({ order: confirmed, validation })
+      // The placement is paid already. A report that fails here is repeated by the scheduled job.
+      const referral = confirmed ? await reportOrderReferral(confirmed) : null
+      const reported = referral ? updateFeaturedOrder(orderId, { referral }) : null
+      if (reported) await persistFeaturedOrderDurably(reported)
+      return res.status(200).json({ order: reported ?? confirmed, validation })
     }
 
     if (action === 'cancel') {

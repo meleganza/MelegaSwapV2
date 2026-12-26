@@ -1,5 +1,6 @@
 import { FEATURED_OFFER, FEATURED_PAYMENT_TOKENS, type FeaturedPayAsset } from './constants'
 import { isQuoteExpired } from './quote'
+import { nativeSplitCalldata, type NativeReferralSplit } from 'lib/marco-referral/cryptoSplit'
 
 const ERC20_TRANSFER_SELECTOR = '0xa9059cbb'
 
@@ -32,6 +33,7 @@ export function prepareFeaturedPayment(input: {
   tokenAmount: string
   quoteExpiration: string
   usdReferenceAmount?: number
+  split?: NativeReferralSplit | null
 }): PreparedFeaturedPayment {
   if (isQuoteExpired(input.quoteExpiration)) {
     throw new Error('QUOTE_EXPIRED')
@@ -44,9 +46,9 @@ export function prepareFeaturedPayment(input: {
     return {
       chainId: 56,
       paymentAsset: input.paymentAsset,
-      to: treasury,
+      to: input.split ? input.split.splitter : treasury,
       valueHex: `0x${BigInt(input.tokenAmountRaw).toString(16)}`,
-      data: '0x',
+      data: input.split ? nativeSplitCalldata(input.split) : '0x',
       tokenAddress: null,
       tokenAmount: input.tokenAmount,
       tokenAmountRaw: input.tokenAmountRaw,

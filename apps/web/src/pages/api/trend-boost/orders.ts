@@ -12,8 +12,11 @@ import {
   activateVerifiedTrendBoostWindow,
   updateTrendBoostOrder,
 } from 'lib/monetization/trendBoostOrders'
-import { TREND_BOOST_PACKAGES } from 'lib/monetization/packages'
+import { getVisibilityPackage, TREND_BOOST_PACKAGES } from 'lib/monetization/packages'
 import { isQuoteExpired } from 'lib/featured-placement/quote'
+import { openCryptoReferral } from 'lib/marco-referral/cryptoSale'
+import { CryptoReferralError, type CryptoReferral } from 'lib/marco-referral/cryptoSplit'
+import { reportOrderReferral } from 'lib/marco-referral/reportPending'
 import { verifyBscPaymentReceipt } from 'lib/monetization/verifyPaymentReceipt'
 
 const ASSETS = new Set(FEATURED_OFFER.acceptedAssets)
@@ -104,6 +107,28 @@ const handler: NextApiHandler = async (req, res) => {
       const asset = (body.paymentAsset || order.paymentAsset) as FeaturedPayAsset
       const { price, source } = await fetchUnitPriceUsd(asset)
       if (price == null) return res.status(503).json({ error: 'QUOTE_UNAVAILABLE', asset, source })
+      // A quote always starts again from the list price of the package.
+      const listedUsd = getVisibilityPackage(order.serviceId ?? 'trend-boost', order.packageId).usdPrice
+      let referral: CryptoReferral | null
+      try {
+        referral = await openCryptoReferral({
+          orderId,
+          asset,
+          referralCode: body.referralCode,
+          packageId: order.packageId,
+          listedUsd,
+          buyerWallet: order.buyerWallet,
+        })
+      } catch (e) {
+        if (!(e instanceof CryptoReferralError)) throw e
+        return res
+          .status(e.code === 'REFERRAL_NOT_APPLICABLE' ? 409 : 503)
+          .json({ error: e.code, message: e.message })
+      }
+      updateTrendBoostOrder(orderId, {
+        referral,
+        usdReferenceAmount: referral ? Number(referral.netUsdMinor) / 100 : listedUsd,
+      })
       try {
         const quote = buildTrendBoostQuote({
           orderId,
@@ -117,10 +142,22 @@ const handler: NextApiHandler = async (req, res) => {
           tokenAmount: quote.tokenAmount,
           quoteExpiration: quote.quoteExpiration,
           usdReferenceAmount: quote.usdReferenceAmount,
+          split: referral?.split ?? null,
         })
         const awaiting = updateTrendBoostOrder(orderId, { state: 'AWAITING_WALLET' })
         if (awaiting) await persistTrendBoostOrderDurably(awaiting)
-        return res.status(200).json({ quote, prepared })
+        return res.status(200).json({
+          quote,
+          prepared,
+          referral: referral
+            ? {
+                code: referral.code,
+                listedUsd,
+                netUsd: Number(referral.netUsdMinor) / 100,
+                split: referral.split,
+              }
+            : null,
+        })
       } catch (e) {
         return res.status(400).json({ error: e instanceof Error ? e.message : 'QUOTE_FAILED' })
       }
@@ -160,6 +197,7 @@ const handler: NextApiHandler = async (req, res) => {
         paymentAsset: order.paymentAsset,
         tokenAmountRaw: order.tokenAmountRaw,
         treasuryWallet: order.treasuryWallet,
+        split: order.referral?.split ?? null,
       })
       if (!validation.ok) {
         const failed = updateTrendBoostOrder(orderId, {
@@ -181,7 +219,11 @@ const handler: NextApiHandler = async (req, res) => {
       if (!activated) return res.status(409).json({ error: 'ACTIVATION_PRECONDITION_FAILED' })
       if (confirmed) await persistTrendBoostOrderDurably(confirmed)
       await persistTrendBoostOrderDurably(activated)
-      return res.status(200).json({ order: activated, validation })
+      // The placement is live already. A report that fails here is repeated by the scheduled job.
+      const referral = await reportOrderReferral(activated)
+      const reported = referral ? updateTrendBoostOrder(orderId, { referral }) : null
+      if (reported) await persistTrendBoostOrderDurably(reported)
+      return res.status(200).json({ order: reported ?? activated, validation })
     }
 
     if (action === 'cancel') {
