@@ -160,15 +160,20 @@ const handler: NextApiHandler = async (req, res) => {
       const current = getFeaturedOrder(orderId)!
       const txHash = String(body.transactionHash || '')
       if (
-        current.state !== 'SUBMITTED' ||
+        // A payment refused earlier (e.g. before smart-account support) can be checked again, same hash only.
+        !['SUBMITTED', 'PAYMENT_FAILED'].includes(current.state) ||
         !current.transactionHash ||
         current.transactionHash.toLowerCase() !== txHash.toLowerCase()
       ) {
         return res.status(400).json({ error: 'ORDER_NOT_SUBMITTED_OR_TX_MISMATCH' })
       }
-      if (!current.tokenAmountRaw || isQuoteExpired(current.quoteExpiration)) {
+      if (!current.tokenAmountRaw || !current.quoteExpiration) {
         return res.status(400).json({ error: 'QUOTE_EXPIRED_OR_MISSING' })
       }
+      // After the quote expired, only a payment mined before expiry (plus 10 minutes of block time) counts.
+      const paidBy = isQuoteExpired(current.quoteExpiration)
+        ? new Date(Date.parse(current.quoteExpiration) + 10 * 60 * 1000).toISOString()
+        : null
       const validation = await verifyBscPaymentReceipt({
         transactionHash: txHash,
         buyerWallet: current.buyerWallet,
@@ -176,6 +181,7 @@ const handler: NextApiHandler = async (req, res) => {
         tokenAmountRaw: current.tokenAmountRaw,
         treasuryWallet: current.treasuryWallet,
         split: current.referral?.split ?? null,
+        paidBy,
       })
       if (!validation.ok) {
         const failed = updateFeaturedOrder(orderId, {

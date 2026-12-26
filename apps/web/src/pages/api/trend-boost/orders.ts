@@ -182,15 +182,20 @@ const handler: NextApiHandler = async (req, res) => {
     if (action === 'confirm-receipt') {
       const txHash = String(body.transactionHash || '')
       if (
-        order.state !== 'SUBMITTED' ||
+        // A payment refused earlier (e.g. before smart-account support) can be checked again, same hash only.
+        !['SUBMITTED', 'PAYMENT_FAILED'].includes(order.state) ||
         !order.transactionHash ||
         order.transactionHash.toLowerCase() !== txHash.toLowerCase()
       ) {
         return res.status(400).json({ error: 'ORDER_NOT_SUBMITTED_OR_TX_MISMATCH' })
       }
-      if (!order.tokenAmountRaw || isQuoteExpired(order.quoteExpiration)) {
+      if (!order.tokenAmountRaw || !order.quoteExpiration) {
         return res.status(400).json({ error: 'QUOTE_EXPIRED_OR_MISSING' })
       }
+      // After the quote expired, only a payment mined before expiry (plus 10 minutes of block time) counts.
+      const paidBy = isQuoteExpired(order.quoteExpiration)
+        ? new Date(Date.parse(order.quoteExpiration) + 10 * 60 * 1000).toISOString()
+        : null
       const validation = await verifyBscPaymentReceipt({
         transactionHash: txHash,
         buyerWallet: order.buyerWallet,
@@ -198,6 +203,7 @@ const handler: NextApiHandler = async (req, res) => {
         tokenAmountRaw: order.tokenAmountRaw,
         treasuryWallet: order.treasuryWallet,
         split: order.referral?.split ?? null,
+        paidBy,
       })
       if (!validation.ok) {
         const failed = updateTrendBoostOrder(orderId, {
