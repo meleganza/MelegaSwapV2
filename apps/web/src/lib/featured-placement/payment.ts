@@ -1,6 +1,6 @@
 import { FEATURED_OFFER, FEATURED_PAYMENT_TOKENS, type FeaturedPayAsset } from './constants'
 import { isQuoteExpired } from './quote'
-import { nativeSplitCalldata, type NativeReferralSplit } from 'lib/marco-referral/cryptoSplit'
+import { nativeSplitCalldata, prepareTokenSplit, type ReferralSplit } from 'lib/marco-referral/cryptoSplit'
 
 const ERC20_TRANSFER_SELECTOR = '0xa9059cbb'
 
@@ -16,6 +16,8 @@ export type PreparedFeaturedPayment = {
   usdReferenceAmount: number
   quoteExpiration: string
   kind: 'native' | 'erc20'
+  /** Approval to send first, for the exact amount. Only for a USDT or USDC ambassador split. */
+  approve?: { to: string; data: string; valueHex: string }
 }
 
 function padAddress(addr: string): string {
@@ -33,7 +35,7 @@ export function prepareFeaturedPayment(input: {
   tokenAmount: string
   quoteExpiration: string
   usdReferenceAmount?: number
-  split?: NativeReferralSplit | null
+  split?: ReferralSplit | null
 }): PreparedFeaturedPayment {
   if (isQuoteExpired(input.quoteExpiration)) {
     throw new Error('QUOTE_EXPIRED')
@@ -59,6 +61,20 @@ export function prepareFeaturedPayment(input: {
   }
 
   if (!meta.address) throw new Error('TOKEN_ADDRESS_MISSING')
+  if (input.split) {
+    return {
+      chainId: 56,
+      paymentAsset: input.paymentAsset,
+      ...prepareTokenSplit(input.split, input.tokenAmountRaw),
+      valueHex: '0x0',
+      tokenAddress: meta.address,
+      tokenAmount: input.tokenAmount,
+      tokenAmountRaw: input.tokenAmountRaw,
+      usdReferenceAmount,
+      quoteExpiration: input.quoteExpiration,
+      kind: 'erc20',
+    }
+  }
   const data = `${ERC20_TRANSFER_SELECTOR}${padAddress(treasury)}${padUint256(input.tokenAmountRaw)}`
   return {
     chainId: 56,

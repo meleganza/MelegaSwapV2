@@ -13,7 +13,7 @@ import { signMarcoPayMerchantRequest } from 'lib/marco-pay/gateway'
 import { passportProNetMinor } from 'lib/marco-pay/economics'
 import { dexReferralCatalogRef } from './catalog'
 import { normalizeMarcoReferralCode } from './client'
-import { CryptoReferralError, isCryptoReferralAsset, readNativeSplit, type CryptoReferral } from './cryptoSplit'
+import { CryptoReferralError, isCryptoReferralAsset, readReferralSplit, type CryptoReferral } from './cryptoSplit'
 
 async function postSale(body: Record<string, unknown>, fetchImpl: typeof fetch): Promise<{ status: number; payload: Record<string, unknown> }> {
   const applicationRef = getMarcoPayApplicationRef()
@@ -104,10 +104,7 @@ export async function openCryptoReferral(input: {
   if (payload.net_minor !== passportProNetMinor(listedUsdMinor)) {
     throw new CryptoReferralError('REFERRAL_UNAVAILABLE', 'The ambassador discount could not be verified. Nothing was paid.')
   }
-  const split = readNativeSplit(payload.split)
-  if (split && input.asset !== 'BNB') {
-    throw new CryptoReferralError('REFERRAL_UNAVAILABLE', 'The ambassador discount could not be verified. Nothing was paid.')
-  }
+  const split = readReferralSplit(payload.split, input.asset)
   return {
     code,
     saleRef,
