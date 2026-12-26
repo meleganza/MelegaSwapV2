@@ -1,10 +1,21 @@
 /**
- * Ambassador split of a BNB payment: what both the server and the receipt check need.
+ * Ambassador split of a BNB, USDT or USDC payment: what both the server and the receipt check need.
  * No network, no secrets: safe in any bundle.
  */
 import { MELEGA_TREASURY_WALLET_ADDRESS } from 'config/dexEconomicAuthority'
 
 export const MARCO_REFERRAL_SPLITTER = '0x7caac7981dbc333311d7df4da555752308dc831f'
+/**
+ * MarcoPayStableSplitter, the same split for USDT and USDC. Null until Marco has deployed it and
+ * its code has been checked: until then those commissions are paid in Mcredits.
+ */
+export const MARCO_STABLE_SPLITTER: string | null = null
+export const STABLE_SPLIT_TOKENS: Record<string, string> = {
+  USDT: '0x55d398326f99059ff775485246999027b3197955',
+  USDC: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d',
+}
+/** payWithReferral(bytes32,address,address,address,uint256) */
+export const SPLITTER_TOKEN_SELECTOR = '0x01712c8f'
 /** payWithReferralNative(bytes32,address,address) */
 export const SPLITTER_NATIVE_SELECTOR = '0x733fcc97'
 /** MarcoPaySplit(bytes32,address,address,address,uint256,uint256,uint256) */
@@ -13,11 +24,13 @@ export const SPLITTER_REFERRER_BPS = 3_000n
 
 export type CryptoReferralAsset = 'BNB' | 'USDT' | 'USDC'
 
-export type NativeReferralSplit = {
+export type ReferralSplit = {
   splitter: string
   paymentReference: string
   merchant: string
   referrer: string
+  /** ERC-20 paid by the customer; absent for BNB. */
+  token?: string
 }
 
 export type CryptoReferral = {
@@ -27,7 +40,7 @@ export type CryptoReferral = {
   asset: CryptoReferralAsset
   listedUsdMinor: string
   netUsdMinor: string
-  split: NativeReferralSplit | null
+  split: ReferralSplit | null
   reportedAt: string | null
   reportError: string | null
 }
@@ -48,27 +61,60 @@ export const isCryptoReferralAsset = (asset: string): asset is CryptoReferralAss
   asset === 'BNB' || asset === 'USDT' || asset === 'USDC'
 
 /** Only the known contract, the Melega treasury and the fixed 30% are ever accepted. */
-export function readNativeSplit(raw: unknown): NativeReferralSplit | null {
+export function readReferralSplit(
+  raw: unknown,
+  asset: CryptoReferralAsset,
+  stableSplitter: string | null = MARCO_STABLE_SPLITTER,
+): ReferralSplit | null {
   if (!raw || typeof raw !== 'object') return null
   const split = raw as Record<string, unknown>
   const referrer = lower(split.referrer)
   const paymentReference = lower(split.payment_reference)
   const treasury = MELEGA_TREASURY_WALLET_ADDRESS.toLowerCase()
+  const token = asset === 'BNB' ? null : STABLE_SPLIT_TOKENS[asset]
+  const splitter = token ? lower(stableSplitter) : MARCO_REFERRAL_SPLITTER
   if (
-    lower(split.splitter) !== MARCO_REFERRAL_SPLITTER ||
+    !ADDRESS.test(splitter) ||
+    lower(split.splitter) !== splitter ||
+    lower(split.token) !== (token ?? '') ||
     split.chain_id !== 56 ||
     split.referrer_bps !== Number(SPLITTER_REFERRER_BPS) ||
     lower(split.merchant) !== treasury ||
     !ADDRESS.test(referrer) ||
     referrer === treasury ||
-    referrer === MARCO_REFERRAL_SPLITTER ||
+    referrer === splitter ||
     !BYTES32.test(paymentReference)
   ) {
     throw new CryptoReferralError('REFERRAL_UNAVAILABLE', 'The ambassador discount could not be verified. Nothing was paid.')
   }
-  return { splitter: MARCO_REFERRAL_SPLITTER, paymentReference, merchant: treasury, referrer }
+  return { splitter, paymentReference, merchant: treasury, referrer, ...(token ? { token } : {}) }
 }
 
-export function nativeSplitCalldata(split: NativeReferralSplit): string {
+export function nativeSplitCalldata(split: ReferralSplit): string {
   return `${SPLITTER_NATIVE_SELECTOR}${word(split.paymentReference)}${word(split.merchant)}${word(split.referrer)}`
+}
+
+export function tokenSplitCalldata(split: ReferralSplit, amountRaw: string): string {
+  if (!split.token) throw new Error('SPLIT_TOKEN_MISSING')
+  return [
+    SPLITTER_TOKEN_SELECTOR,
+    word(split.paymentReference),
+    word(split.token),
+    word(split.merchant),
+    word(split.referrer),
+    word(BigInt(amountRaw).toString(16)),
+  ].join('')
+}
+
+/** Transactions of a USDT or USDC split: approve the exact amount, then pay. */
+export function prepareTokenSplit(split: ReferralSplit, amountRaw: string) {
+  return {
+    to: split.splitter,
+    data: tokenSplitCalldata(split, amountRaw),
+    approve: {
+      to: split.token as string,
+      data: `0x095ea7b3${word(split.splitter)}${word(BigInt(amountRaw).toString(16))}`,
+      valueHex: '0x0',
+    },
+  }
 }

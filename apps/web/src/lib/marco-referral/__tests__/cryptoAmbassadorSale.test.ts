@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FEATURED_OFFER } from 'lib/featured-placement/constants'
 import { clearTrendBoostOrdersForTests } from 'lib/monetization/trendBoostOrders'
 import handler from 'pages/api/trend-boost/orders'
-import { MARCO_REFERRAL_SPLITTER, SPLITTER_EVENT_TOPIC } from '../cryptoSplit'
+import { verifyBscPaymentReceipt } from 'lib/monetization/verifyPaymentReceipt'
+import { MARCO_REFERRAL_SPLITTER, prepareTokenSplit, readReferralSplit, SPLITTER_EVENT_TOPIC, STABLE_SPLIT_TOKENS } from '../cryptoSplit'
 
 const BUYER = `0x${'1'.repeat(40)}`
 const AMBASSADOR = `0x${'a'.repeat(40)}`
@@ -108,5 +109,33 @@ describe('ambassador sales paid in BNB, USDT or USDC', () => {
     sale = { status: 422, body: { ok: false, error_code: 'SELF_REFERRAL' } }
     const own = await call({ action: 'quote', orderId: await create(), paymentAsset: 'BNB', referralCode: 'z2hupsyqqw' })
     expect(own).toMatchObject({ status: 409, json: { error: 'REFERRAL_NOT_APPLICABLE' } })
+  })
+
+  it('USDT and USDC split: only with the known contract and that token, approval for the exact amount', async () => {
+    const stable = `0x${'5'.repeat(40)}`
+    const raw = { ...SPLIT, splitter: stable, token: STABLE_SPLIT_TOKENS.USDT }
+    expect(() => readReferralSplit(raw, 'USDT')).toThrow()
+    expect(() => readReferralSplit(raw, 'USDT', null)).toThrow()
+    expect(() => readReferralSplit(raw, 'USDC', stable)).toThrow()
+    expect(() => readReferralSplit(raw, 'BNB', stable)).toThrow()
+    expect(() => readReferralSplit({ ...raw, token: undefined }, 'USDT', stable)).toThrow()
+    const split = readReferralSplit(raw, 'USDT', stable)!
+    const net = 8100000000000000000n
+    const word = (v: string) => v.slice(2).padStart(64, '0')
+    const num = (v: bigint) => v.toString(16).padStart(64, '0')
+    const pay = prepareTokenSplit(split, net.toString())
+    expect(pay.approve).toEqual({ to: STABLE_SPLIT_TOKENS.USDT, data: `0x095ea7b3${word(stable)}${num(net)}`, valueHex: '0x0' })
+    expect(pay.data).toBe(`0x01712c8f${word(REF)}${word(STABLE_SPLIT_TOKENS.USDT)}${word(TREASURY)}${word(AMBASSADOR)}${num(net)}`)
+    const share = (net * 3000n) / 10000n
+    const check = (tokenTopic: string, value = '0x0') => {
+      chain = {
+        transaction: { hash: TX, from: BUYER, to: stable, value, input: pay.data, blockNumber: '0x1' },
+        receipt: { transactionHash: TX, from: BUYER, to: stable, status: '0x1', blockNumber: '0x1', logs: [{ address: stable, topics: [SPLITTER_EVENT_TOPIC, REF, `0x${word(tokenTopic)}`, `0x${word(TREASURY)}`], data: `0x${word(AMBASSADOR)}${num(net)}${num(net - share)}${num(share)}` }] },
+      }
+      return verifyBscPaymentReceipt({ transactionHash: TX, buyerWallet: BUYER, paymentAsset: 'USDT', tokenAmountRaw: net.toString(), treasuryWallet: TREASURY, split })
+    }
+    expect((await check(STABLE_SPLIT_TOKENS.USDT)).ok).toBe(true)
+    expect((await check(STABLE_SPLIT_TOKENS.USDC)).ok).toBe(false)
+    expect((await check(STABLE_SPLIT_TOKENS.USDT, '0x1')).ok).toBe(false)
   })
 })

@@ -9,7 +9,7 @@ import { get, list, put } from '@vercel/blob'
 import { FEATURED_PAYMENT_TOKENS, FEATURED_OFFER, type FeaturedPayAsset } from 'lib/featured-placement/constants'
 import { canonicalCheckoutTokenAddress } from 'lib/monetization/checkoutTargetBinding'
 import { isQuoteExpired } from 'lib/featured-placement/quote'
-import { nativeSplitCalldata, type CryptoReferral, type NativeReferralSplit } from 'lib/marco-referral/cryptoSplit'
+import { nativeSplitCalldata, prepareTokenSplit, type CryptoReferral, type ReferralSplit } from 'lib/marco-referral/cryptoSplit'
 import {
   getVisibilityPackage,
   MONETIZATION_TREASURY,
@@ -336,7 +336,7 @@ export function prepareTrendBoostPayment(input: {
   tokenAmount: string
   quoteExpiration: string
   usdReferenceAmount: number
-  split?: NativeReferralSplit | null
+  split?: ReferralSplit | null
 }) {
   if (isQuoteExpired(input.quoteExpiration)) throw new Error('QUOTE_EXPIRED')
   const meta = FEATURED_PAYMENT_TOKENS[input.paymentAsset]
@@ -357,6 +357,20 @@ export function prepareTrendBoostPayment(input: {
     }
   }
   if (!meta.address) throw new Error('TOKEN_ADDRESS_MISSING')
+  if (input.split) {
+    return {
+      chainId: 56 as const,
+      paymentAsset: input.paymentAsset,
+      ...prepareTokenSplit(input.split, input.tokenAmountRaw),
+      valueHex: '0x0',
+      tokenAddress: meta.address,
+      tokenAmount: input.tokenAmount,
+      tokenAmountRaw: input.tokenAmountRaw,
+      usdReferenceAmount: input.usdReferenceAmount,
+      quoteExpiration: input.quoteExpiration,
+      kind: 'erc20' as const,
+    }
+  }
   return {
     chainId: 56 as const,
     paymentAsset: input.paymentAsset,

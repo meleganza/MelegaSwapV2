@@ -1,9 +1,9 @@
 import {
-  MARCO_REFERRAL_SPLITTER,
   nativeSplitCalldata,
+  tokenSplitCalldata,
   SPLITTER_EVENT_TOPIC,
   SPLITTER_REFERRER_BPS,
-  type NativeReferralSplit,
+  type ReferralSplit,
 } from 'lib/marco-referral/cryptoSplit'
 import { FEATURED_PAYMENT_TOKENS, type FeaturedPayAsset } from 'lib/featured-placement/constants'
 
@@ -86,7 +86,7 @@ export async function verifyBscPaymentReceipt(input: {
   tokenAmountRaw: string
   treasuryWallet: string
   /** Set when the order was quoted with an ambassador split: BNB goes through the splitter. */
-  split?: NativeReferralSplit | null
+  split?: ReferralSplit | null
   rpcUrl?: string
   fetcher?: FetchLike
 }): Promise<VerifiedPaymentReceipt> {
@@ -129,24 +129,28 @@ export async function verifyBscPaymentReceipt(input: {
 
   const treasury = normalize(input.treasuryWallet)
   const token = FEATURED_PAYMENT_TOKENS[input.paymentAsset]
-  if (token.kind === 'native' && input.split) {
+  if (input.split) {
+    const { split } = input
+    const native = token.kind === 'native'
     if (
-      normalize(transaction.to) !== MARCO_REFERRAL_SPLITTER ||
-      normalize(receipt.to) !== MARCO_REFERRAL_SPLITTER ||
-      normalize(input.split.merchant) !== treasury ||
-      normalize(transaction.input) !== nativeSplitCalldata(input.split)
+      normalize(transaction.to) !== split.splitter ||
+      normalize(receipt.to) !== split.splitter ||
+      normalize(split.merchant) !== treasury ||
+      normalize(split.token) !== normalize(token.address) ||
+      normalize(transaction.input) !== (native ? nativeSplitCalldata(split) : tokenSplitCalldata(split, input.tokenAmountRaw))
     ) {
       return { ok: false, reason: 'BAD_DESTINATION' }
     }
-    if (safeBigInt(transaction.value) !== needed) return { ok: false, reason: 'BAD_AMOUNT' }
+    if (safeBigInt(transaction.value) !== (native ? needed : 0n)) return { ok: false, reason: 'BAD_AMOUNT' }
     const share = (needed * SPLITTER_REFERRER_BPS) / 10_000n
-    const words = [BigInt(input.split.referrer), needed, needed - share, share]
+    const words = [BigInt(split.referrer), needed, needed - share, share]
     const data = `0x${words.map((value) => value.toString(16).padStart(64, '0')).join('')}`
     const paid = (receipt.logs || []).some(
       (log) =>
-        normalize(log.address) === MARCO_REFERRAL_SPLITTER &&
+        normalize(log.address) === split.splitter &&
         normalize(log.topics?.[0]) === SPLITTER_EVENT_TOPIC &&
-        normalize(log.topics?.[1]) === normalize(input.split?.paymentReference) &&
+        normalize(log.topics?.[1]) === normalize(split.paymentReference) &&
+        decodeTopicAddress(log.topics?.[2]) === (split.token ?? `0x${'0'.repeat(40)}`) &&
         decodeTopicAddress(log.topics?.[3]) === treasury &&
         normalize(log.data) === data,
     )
