@@ -87,6 +87,8 @@ export async function verifyBscPaymentReceipt(input: {
   treasuryWallet: string
   /** Set when the order was quoted with an ambassador split: BNB goes through the splitter. */
   split?: ReferralSplit | null
+  /** When the quote has expired: the payment must have been mined by this time (ISO). */
+  paidBy?: string | null
   rpcUrl?: string
   fetcher?: FetchLike
 }): Promise<VerifiedPaymentReceipt> {
@@ -117,6 +119,16 @@ export async function verifyBscPaymentReceipt(input: {
     return { ok: false, reason: 'TX_HASH_MISMATCH' }
   }
   if (!statusSucceeded(receipt.status)) return { ok: false, reason: 'TX_FAILED' }
+  if (input.paidBy) {
+    let block: { timestamp?: string } | null
+    try {
+      block = await rpcCall<{ timestamp?: string }>(rpcUrl, 'eth_getBlockByNumber', [receipt.blockNumber, false], fetcher)
+    } catch {
+      return { ok: false, reason: 'RPC_VERIFICATION_UNAVAILABLE' }
+    }
+    const minedAt = Number(safeBigInt(block?.timestamp) ?? 0n) * 1000
+    if (!minedAt || minedAt > Date.parse(input.paidBy)) return { ok: false, reason: 'QUOTE_EXPIRED_OR_MISSING' }
+  }
   if (
     normalize(transaction.from) !== normalize(input.buyerWallet) ||
     (receipt.from && normalize(receipt.from) !== normalize(input.buyerWallet))
@@ -132,16 +144,21 @@ export async function verifyBscPaymentReceipt(input: {
   if (input.split) {
     const { split } = input
     const native = token.kind === 'native'
-    if (
-      normalize(transaction.to) !== split.splitter ||
-      normalize(receipt.to) !== split.splitter ||
-      normalize(split.merchant) !== treasury ||
-      normalize(split.token) !== normalize(token.address) ||
-      normalize(transaction.input) !== (native ? nativeSplitCalldata(split) : tokenSplitCalldata(split, input.tokenAmountRaw))
-    ) {
+    if (normalize(split.merchant) !== treasury || normalize(split.token) !== normalize(token.address)) {
       return { ok: false, reason: 'BAD_DESTINATION' }
     }
-    if (safeBigInt(transaction.value) !== (native ? needed : 0n)) return { ok: false, reason: 'BAD_AMOUNT' }
+    // A wallet that calls the splitter directly must send exactly the quoted call. Smart accounts
+    // (EIP-7702 / MetaMask delegation, ERC-4337) call it from inside their own transaction: there
+    // the proof is the splitter's own event below, bound to this order's payment reference.
+    if (normalize(transaction.to) === split.splitter) {
+      if (
+        normalize(receipt.to) !== split.splitter ||
+        normalize(transaction.input) !== (native ? nativeSplitCalldata(split) : tokenSplitCalldata(split, input.tokenAmountRaw))
+      ) {
+        return { ok: false, reason: 'BAD_DESTINATION' }
+      }
+      if (safeBigInt(transaction.value) !== (native ? needed : 0n)) return { ok: false, reason: 'BAD_AMOUNT' }
+    }
     const share = (needed * SPLITTER_REFERRER_BPS) / 10_000n
     const words = [BigInt(split.referrer), needed, needed - share, share]
     const data = `0x${words.map((value) => value.toString(16).padStart(64, '0')).join('')}`
@@ -163,9 +180,8 @@ export async function verifyBscPaymentReceipt(input: {
     if (value === null || value < needed) return { ok: false, reason: 'BAD_AMOUNT' }
   } else {
     const tokenAddress = normalize(token.address)
-    if (normalize(transaction.to) !== tokenAddress || normalize(receipt.to) !== tokenAddress) {
-      return { ok: false, reason: 'BAD_TOKEN' }
-    }
+    // The proof is the token's own Transfer log from the buyer to the treasury. A smart account
+    // (EIP-7702 / MetaMask delegation) sends it from inside a call to its delegation contract.
     const transfer = (receipt.logs || []).find((log) => {
       if (normalize(log.address) !== tokenAddress) return false
       if (normalize(log.topics?.[0]) !== TRANSFER_TOPIC) return false
