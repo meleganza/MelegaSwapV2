@@ -116,6 +116,7 @@ describe('ambassador sales paid in BNB, USDT or USDC', () => {
     const raw = { ...SPLIT, splitter: stable, token: STABLE_SPLIT_TOKENS.USDT }
     expect(() => readReferralSplit(raw, 'USDT')).toThrow()
     expect(() => readReferralSplit(raw, 'USDT', null)).toThrow()
+    expect(readReferralSplit({ ...raw, splitter: '0xb8E45440e449d81a612606834c1f1330a2434a66' }, 'USDT')).toMatchObject({ splitter: '0xb8e45440e449d81a612606834c1f1330a2434a66' })
     expect(() => readReferralSplit(raw, 'USDC', stable)).toThrow()
     expect(() => readReferralSplit(raw, 'BNB', stable)).toThrow()
     expect(() => readReferralSplit({ ...raw, token: undefined }, 'USDT', stable)).toThrow()
