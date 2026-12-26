@@ -1,3 +1,4 @@
+import type { CryptoReferral } from 'lib/marco-referral/cryptoSplit'
 import type { CashbackState, FeaturedOrderState, FeaturedPackageId, FeaturedPayAsset } from './constants'
 
 export type FeaturedOrder = {
@@ -35,6 +36,8 @@ export type FeaturedOrder = {
   updatedAt: string
   lastError: string | null
   receiptVerified: boolean
+  /** Ambassador sale opened in MARCO Passport for a BNB, USDT or USDC payment. */
+  referral?: CryptoReferral | null
 }
 
 export type FeaturedQuote = {

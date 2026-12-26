@@ -9,6 +9,7 @@ import { get, list, put } from '@vercel/blob'
 import { FEATURED_PAYMENT_TOKENS, FEATURED_OFFER, type FeaturedPayAsset } from 'lib/featured-placement/constants'
 import { canonicalCheckoutTokenAddress } from 'lib/monetization/checkoutTargetBinding'
 import { isQuoteExpired } from 'lib/featured-placement/quote'
+import { nativeSplitCalldata, type CryptoReferral, type NativeReferralSplit } from 'lib/marco-referral/cryptoSplit'
 import {
   getVisibilityPackage,
   MONETIZATION_TREASURY,
@@ -56,6 +57,8 @@ export type TrendBoostOrder = {
   updatedAt: string
   receiptVerified: boolean
   lastError: string | null
+  /** Ambassador sale opened in MARCO Passport for a BNB, USDT or USDC payment. */
+  referral?: CryptoReferral | null
 }
 
 const MEMORY = new Map<string, TrendBoostOrder>()
@@ -333,6 +336,7 @@ export function prepareTrendBoostPayment(input: {
   tokenAmount: string
   quoteExpiration: string
   usdReferenceAmount: number
+  split?: NativeReferralSplit | null
 }) {
   if (isQuoteExpired(input.quoteExpiration)) throw new Error('QUOTE_EXPIRED')
   const meta = FEATURED_PAYMENT_TOKENS[input.paymentAsset]
@@ -341,9 +345,9 @@ export function prepareTrendBoostPayment(input: {
     return {
       chainId: 56 as const,
       paymentAsset: input.paymentAsset,
-      to: treasury,
+      to: input.split ? input.split.splitter : treasury,
       valueHex: `0x${BigInt(input.tokenAmountRaw).toString(16)}`,
-      data: '0x',
+      data: input.split ? nativeSplitCalldata(input.split) : '0x',
       tokenAddress: null as string | null,
       tokenAmount: input.tokenAmount,
       tokenAmountRaw: input.tokenAmountRaw,

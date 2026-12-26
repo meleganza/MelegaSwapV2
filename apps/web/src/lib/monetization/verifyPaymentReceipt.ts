@@ -1,3 +1,10 @@
+import {
+  MARCO_REFERRAL_SPLITTER,
+  nativeSplitCalldata,
+  SPLITTER_EVENT_TOPIC,
+  SPLITTER_REFERRER_BPS,
+  type NativeReferralSplit,
+} from 'lib/marco-referral/cryptoSplit'
 import { FEATURED_PAYMENT_TOKENS, type FeaturedPayAsset } from 'lib/featured-placement/constants'
 
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
@@ -8,6 +15,7 @@ type RpcTransaction = {
   from?: string
   to?: string | null
   value?: string
+  input?: string
   blockNumber?: string | null
 }
 
@@ -77,6 +85,8 @@ export async function verifyBscPaymentReceipt(input: {
   paymentAsset: FeaturedPayAsset
   tokenAmountRaw: string
   treasuryWallet: string
+  /** Set when the order was quoted with an ambassador split: BNB goes through the splitter. */
+  split?: NativeReferralSplit | null
   rpcUrl?: string
   fetcher?: FetchLike
 }): Promise<VerifiedPaymentReceipt> {
@@ -119,7 +129,29 @@ export async function verifyBscPaymentReceipt(input: {
 
   const treasury = normalize(input.treasuryWallet)
   const token = FEATURED_PAYMENT_TOKENS[input.paymentAsset]
-  if (token.kind === 'native') {
+  if (token.kind === 'native' && input.split) {
+    if (
+      normalize(transaction.to) !== MARCO_REFERRAL_SPLITTER ||
+      normalize(receipt.to) !== MARCO_REFERRAL_SPLITTER ||
+      normalize(input.split.merchant) !== treasury ||
+      normalize(transaction.input) !== nativeSplitCalldata(input.split)
+    ) {
+      return { ok: false, reason: 'BAD_DESTINATION' }
+    }
+    if (safeBigInt(transaction.value) !== needed) return { ok: false, reason: 'BAD_AMOUNT' }
+    const share = (needed * SPLITTER_REFERRER_BPS) / 10_000n
+    const words = [BigInt(input.split.referrer), needed, needed - share, share]
+    const data = `0x${words.map((value) => value.toString(16).padStart(64, '0')).join('')}`
+    const paid = (receipt.logs || []).some(
+      (log) =>
+        normalize(log.address) === MARCO_REFERRAL_SPLITTER &&
+        normalize(log.topics?.[0]) === SPLITTER_EVENT_TOPIC &&
+        normalize(log.topics?.[1]) === normalize(input.split?.paymentReference) &&
+        decodeTopicAddress(log.topics?.[3]) === treasury &&
+        normalize(log.data) === data,
+    )
+    if (!paid) return { ok: false, reason: 'TRANSFER_NOT_FOUND' }
+  } else if (token.kind === 'native') {
     const value = safeBigInt(transaction.value)
     if (normalize(transaction.to) !== treasury || normalize(receipt.to) !== treasury) {
       return { ok: false, reason: 'BAD_DESTINATION' }
