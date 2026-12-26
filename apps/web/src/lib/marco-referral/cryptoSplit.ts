@@ -6,10 +6,10 @@ import { MELEGA_TREASURY_WALLET_ADDRESS } from 'config/dexEconomicAuthority'
 
 export const MARCO_REFERRAL_SPLITTER = '0x7caac7981dbc333311d7df4da555752308dc831f'
 /**
- * MarcoPayStableSplitter, the same split for USDT and USDC. Null until Marco has deployed it and
- * its code has been checked: until then those commissions are paid in Mcredits.
+ * MarcoPayStableSplitter, the same split for USDT and USDC. Deployed by Marco on 2026-12-26; its
+ * code on chain was compared with the reviewed one. Used only when MARCO Passport returns it.
  */
-export const MARCO_STABLE_SPLITTER: string | null = null
+export const MARCO_STABLE_SPLITTER: string | null = '0xb8e45440e449d81a612606834c1f1330a2434a66'
 export const STABLE_SPLIT_TOKENS: Record<string, string> = {
   USDT: '0x55d398326f99059ff775485246999027b3197955',
   USDC: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d',
