@@ -90,7 +90,8 @@ describe('ambassador sales paid in BNB, USDT or USDC', () => {
       receipt: { transactionHash: TX, from: BUYER, to: TREASURY, status: '0x1', blockNumber: '0x1', logs: [] },
     }
     await call({ action: 'submit', orderId, transactionHash: TX })
-    expect((await call({ action: 'confirm-receipt', orderId, transactionHash: TX })).json.error).toBe('BAD_DESTINATION')
+    // Paid straight to the treasury: no splitter event for this order, so no activation.
+    expect((await call({ action: 'confirm-receipt', orderId, transactionHash: TX })).json.error).toBe('TRANSFER_NOT_FOUND')
   })
 
   it('USDT: 10% off, paid to the treasury', async () => {
