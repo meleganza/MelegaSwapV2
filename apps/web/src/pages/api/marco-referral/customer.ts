@@ -1,4 +1,5 @@
 import type { NextApiHandler } from 'next'
+import { arrivalCode } from 'lib/marco-referral/arrival'
 import { resolveReferralCustomer } from 'lib/marco-referral/customer'
 
 /**
@@ -19,7 +20,7 @@ const handler: NextApiHandler = async (req, res) => {
   if (![wallet, contract].some((value) => /^0x[0-9a-fA-F]{40}$/.test(value))) {
     return res.status(400).json({ ok: false, error: 'WALLET_OR_CONTRACT_REQUIRED' })
   }
-  const customer = await resolveReferralCustomer({ wallet, contract, chainId, code: one(req.query.code) })
+  const customer = await resolveReferralCustomer({ wallet, contract, chainId, code: one(req.query.code) || arrivalCode(req.cookies) })
   if (!customer) return res.status(503).json({ ok: false, error: 'REFERRAL_UNAVAILABLE' })
   return res.status(200).json({ ok: true, by: customer.by, code: customer.code })
 }

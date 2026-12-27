@@ -11,6 +11,7 @@ import {
   type ProjectClaimMessageInput,
   type ProjectClaimRecord,
 } from 'lib/project-claims'
+import { arrivalCode } from 'lib/marco-referral/arrival'
 import { bindProjectToAmbassador } from 'lib/marco-referral/customer'
 
 const handler: NextApiHandler = async (req, res) => {
@@ -123,7 +124,7 @@ const handler: NextApiHandler = async (req, res) => {
     wallet: record.claimant,
     contract: record.contract,
     chainId,
-    code: body.referralCode,
+    code: body.referralCode || arrivalCode(req.cookies),
     label: `@${record.slug}`,
   })
   return res.status(201).json({

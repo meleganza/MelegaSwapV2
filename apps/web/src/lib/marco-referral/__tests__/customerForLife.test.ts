@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindProjectToAmbassador, ambassadorCodeForOrder, resolveReferralCustomer } from '../customer'
 import { lifetimeReferralCode } from '../client'
+import arrive from 'pages/api/marco-referral/arrive'
 import handler from 'pages/api/marco-referral/customer'
 
 const WALLET = '0x' + 'Ab'.repeat(20)
@@ -84,5 +85,22 @@ describe('customer for life', () => {
     expect(await lifetimeReferralCode({ wallet: WALLET, contract: TOKEN }, impl as any)).toBe('amb')
     const off = vi.fn(async () => new Response('{}', { status: 503 }))
     expect(await lifetimeReferralCode({ wallet: WALLET, code: 'saved' }, off as any)).toBe('saved')
+  })
+
+  it('a shared link is remembered once, and always opens our own home page', () => {
+    const open = (query: any, cookies: any = {}) => {
+      const headers: Record<string, any> = {}
+      arrive({ method: 'GET', query, cookies } as any, {
+        setHeader: (k: string, v: any) => { headers[k] = v },
+        status: () => ({ end: () => undefined, json: () => undefined }),
+      } as any)
+      return headers
+    }
+    const first = open({ ref: 'AMB-one', rd: 'melega-dex' })
+    expect(first.Location).toBe('/?ref=amb-one&rd=melega-dex')
+    expect(first['Set-Cookie']).toMatch(/^marco_ambassador=amb-one; .*HttpOnly; Secure/)
+    expect(open({ ref: 'amb-two' }, { marco_ambassador: 'amb-one' })['Set-Cookie']).toBeUndefined()
+    expect(open({ ref: '//evil.example' }).Location).toBe('/')
+    expect(open({ ref: 'amb-one', rd: 'https://evil.example' }).Location).toBe('/?ref=amb-one')
   })
 })
