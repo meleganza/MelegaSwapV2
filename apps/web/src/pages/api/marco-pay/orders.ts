@@ -18,6 +18,7 @@ import { passportProEconomicsFromReferralQuote } from 'lib/marco-pay/economics'
 import { resolveMerchantPayRail } from 'lib/marco-pay/merchantRails'
 import { dexReferralCatalogRef } from 'lib/marco-referral/catalog'
 import { normalizeMarcoReferralCode, quoteMarcoReferralForCheckout } from 'lib/marco-referral/client'
+import { ambassadorCodeForOrder, resolveReferralCustomer } from 'lib/marco-referral/customer'
 
 const SERVICES = new Set<MarcoPayOrder['serviceId']>([
   'featured',
@@ -131,8 +132,14 @@ const handler: NextApiHandler = async (req, res) => {
   let referralQuote: ReturnType<typeof passportProEconomicsFromReferralQuote> | null = null
   let canonicalReferralCode = referralCode
   if (referralCode) {
+    // The first ambassador of this project or customer wins over the link just used.
+    const code =
+      (await ambassadorCodeForOrder(referralCode, {
+        wallet: buyerWallet,
+        contract: body.projectContract ? String(body.projectContract) : null,
+      })) ?? referralCode
     const authorityQuote = await quoteMarcoReferralForCheckout({
-      code: referralCode,
+      code,
       catalogRef: referralCatalogRef!,
       destinationRef: referralDestinationRef,
       campaignRef: referralCampaignRef,
@@ -224,6 +231,15 @@ const handler: NextApiHandler = async (req, res) => {
       assertMarcoPaySettlementWallet()
     } catch {
       return res.status(503).json({ error: 'SETTLEMENT_WALLET_INVALID', message: 'MARCO Pay is temporarily unavailable.' })
+    }
+    if (order.referralCode && order.projectContract) {
+      // Ties this sale to the project, for the ambassador's list of purchases per project.
+      await resolveReferralCustomer({
+        wallet: buyerWallet,
+        contract: order.projectContract,
+        code: order.referralCode,
+        orderRef: order.orderId,
+      })
     }
     let bound = order
     let quote = {

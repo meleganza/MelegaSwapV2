@@ -2,6 +2,7 @@
  * LIST_MODULE_006/007 — Premium workspace shell + AI Copilot panel.
  * Outer shell 1376×920 / 64·760·72 locked. MODULE_007 adds product-copilot assist.
  */
+import { savedMarcoReferralCode } from 'lib/marco-referral/client'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import styled, { css, keyframes } from 'styled-components'
@@ -1498,6 +1499,8 @@ export const ListWorkspace: React.FC = () => {
           metadata,
           issuedAt,
           signature,
+          // The ambassador link this owner arrived with, if any.
+          referralCode: savedMarcoReferralCode(),
         }),
       })
       const payload = await response.json()

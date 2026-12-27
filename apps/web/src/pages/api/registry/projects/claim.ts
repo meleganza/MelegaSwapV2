@@ -11,6 +11,8 @@ import {
   type ProjectClaimMessageInput,
   type ProjectClaimRecord,
 } from 'lib/project-claims'
+import { arrivalCode } from 'lib/marco-referral/arrival'
+import { bindProjectToAmbassador } from 'lib/marco-referral/customer'
 
 const handler: NextApiHandler = async (req, res) => {
   if (req.method === 'GET') {
@@ -117,9 +119,21 @@ const handler: NextApiHandler = async (req, res) => {
       .status(reason === 'HANDLE_ALREADY_CLAIMED' ? 409 : 503)
       .json({ ok: false, code: reason, reason: message })
   }
-  return res
-    .status(201)
-    .json({ ok: true, published: true, claim: toPublicProjectClaim(record), projectHref: `/@${record.slug}/` })
+  // The owner has just signed: the page and this wallet stay with the ambassador who brought them.
+  const referral = await bindProjectToAmbassador({
+    wallet: record.claimant,
+    contract: record.contract,
+    chainId,
+    code: body.referralCode || arrivalCode(req.cookies),
+    label: `@${record.slug}`,
+  })
+  return res.status(201).json({
+    ok: true,
+    published: true,
+    claim: toPublicProjectClaim(record),
+    projectHref: `/@${record.slug}/`,
+    referral: referral ? { code: referral.code, by: referral.by } : null,
+  })
 }
 
 export default handler

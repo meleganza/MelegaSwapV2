@@ -15,6 +15,7 @@ import {
 import { getVisibilityPackage, TREND_BOOST_PACKAGES } from 'lib/monetization/packages'
 import { isQuoteExpired } from 'lib/featured-placement/quote'
 import { openCryptoReferral } from 'lib/marco-referral/cryptoSale'
+import { resolveReferralCustomer } from 'lib/marco-referral/customer'
 import { CryptoReferralError, type CryptoReferral } from 'lib/marco-referral/cryptoSplit'
 import { reportOrderReferral } from 'lib/marco-referral/reportPending'
 import { verifyBscPaymentReceipt } from 'lib/monetization/verifyPaymentReceipt'
@@ -124,6 +125,15 @@ const handler: NextApiHandler = async (req, res) => {
         return res
           .status(e.code === 'REFERRAL_NOT_APPLICABLE' ? 409 : 503)
           .json({ error: e.code, message: e.message })
+      }
+      // Ties this sale to the project, for the ambassador's list of purchases per project.
+      if (referral) {
+        await resolveReferralCustomer({
+          wallet: order.buyerWallet,
+          contract: order.projectContract,
+          code: referral.code,
+          orderRef: referral.saleRef,
+        })
       }
       updateTrendBoostOrder(orderId, {
         referral,

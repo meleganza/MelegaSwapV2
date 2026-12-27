@@ -6,6 +6,7 @@ import {
 import { resolveMarcoPayWebhookSecret } from 'lib/marco-pay/connectionGrant'
 import { dexReferralCatalogRef } from 'lib/marco-referral/catalog'
 import { normalizeMarcoReferralCode, quoteMarcoReferralForCheckout } from 'lib/marco-referral/client'
+import { ambassadorCodeForOrder } from 'lib/marco-referral/customer'
 import {
   createFeaturedOrder,
   persistFeaturedOrderDurably,
@@ -178,7 +179,15 @@ export async function spendMCreditsForBoost(input: SpendInput): Promise<MCredits
   const fetchImpl = input.fetchImpl ?? fetch
   const listedMinor = String(Math.round(pkg.usdPrice * 100))
   // Passport PRO referral: MARCO prices it (10% off the listed price) and refuses a mismatch.
-  const referralCode = input.referralCode ? normalizeMarcoReferralCode(input.referralCode) : null
+  const presentedCode = input.referralCode ? normalizeMarcoReferralCode(input.referralCode) : null
+  // The first ambassador of this project or customer wins over the link just used.
+  const referralCode = presentedCode
+    ? await ambassadorCodeForOrder(
+        presentedCode,
+        { wallet: input.buyerWallet, contract: input.projectContract ?? null, orderRef },
+        fetchImpl,
+      )
+    : null
   const catalogRef = referralCode ? dexReferralCatalogRef(String(pkg.id)) : null
   let amountMinor = listedMinor
   let referralDiscountMinor: string | null = null
