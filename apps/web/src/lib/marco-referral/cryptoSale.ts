@@ -15,7 +15,12 @@ import { dexReferralCatalogRef } from './catalog'
 import { normalizeMarcoReferralCode } from './client'
 import { CryptoReferralError, isCryptoReferralAsset, readReferralSplit, type CryptoReferral } from './cryptoSplit'
 
-async function postSale(body: Record<string, unknown>, fetchImpl: typeof fetch): Promise<{ status: number; payload: Record<string, unknown> }> {
+/** One signed call from this app to MARCO Passport. */
+export async function postPassportReferral(
+  path: 'sale' | 'customer',
+  body: Record<string, unknown>,
+  fetchImpl: typeof fetch,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
   const applicationRef = getMarcoPayApplicationRef()
   const webhookSecret = await resolveMarcoPayWebhookSecret().catch(() => null)
   const merchantApiKey = getMarcoPayMerchantApiKey()
@@ -30,7 +35,7 @@ async function postSale(body: Record<string, unknown>, fetchImpl: typeof fetch):
       timestampSeconds: Math.floor(Date.now() / 1000),
     })
     // eslint-disable-next-line no-await-in-loop
-    const response = await fetchImpl(`${MARCO_PAY_BASE_URL}/api/public/referral/sale`, {
+    const response = await fetchImpl(`${MARCO_PAY_BASE_URL}/api/public/referral/${path}`, {
       method: 'POST',
       headers: {
         accept: 'application/json',
@@ -71,9 +76,10 @@ export async function openCryptoReferral(input: {
   }
   const listedUsdMinor = String(Math.round(input.listedUsd * 100))
   const saleRef = `${input.orderId}:${input.asset}`
-  let answer: Awaited<ReturnType<typeof postSale>>
+  let answer: Awaited<ReturnType<typeof postPassportReferral>>
   try {
-    answer = await postSale(
+    answer = await postPassportReferral(
+        'sale',
       {
         event: 'OPEN',
         order_ref: saleRef,
@@ -125,7 +131,8 @@ export async function reportCryptoReferral(
 ): Promise<CryptoReferral> {
   if (referral.reportedAt) return referral
   try {
-    const { status, payload } = await postSale(
+    const { status, payload } = await postPassportReferral(
+        'sale',
       {
         event: 'CRYPTO_PAID',
         order_ref: referral.saleRef,

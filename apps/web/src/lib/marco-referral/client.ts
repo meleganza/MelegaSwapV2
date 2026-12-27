@@ -281,3 +281,34 @@ export async function quoteMarcoReferralForCheckout(input: {
     return null
   }
 }
+
+/** The link saved in this browser, if any. */
+export function savedMarcoReferralCode(): string | null {
+  const storage = getBrowserMarcoReferralStorage()
+  return storage ? readStoredMarcoReferral(storage)?.code ?? null : null
+}
+
+/**
+ * Browser: the ambassador who applies here. A project page or a wallet brought by an ambassador
+ * keeps that ambassador on every device; without an answer the saved link is used.
+ */
+export async function lifetimeReferralCode(
+  input: { wallet?: string | null; contract?: string | null; chainId?: number | null; code?: string | null },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  const saved = normalizeMarcoReferralCode(input.code)
+  if (!input.wallet && !input.contract) return saved
+  const query = new URLSearchParams()
+  if (input.wallet) query.set('wallet', input.wallet)
+  if (input.contract) query.set('contract', input.contract)
+  if (input.chainId) query.set('chainId', String(input.chainId))
+  if (saved) query.set('code', saved)
+  try {
+    const response = await fetchImpl(`/api/marco-referral/customer/?${query}`, { cache: 'no-store' })
+    const body = (await response.json()) as { ok?: boolean; code?: unknown }
+    if (!response.ok || body.ok !== true) return saved
+    return normalizeMarcoReferralCode(body.code)
+  } catch {
+    return saved
+  }
+}

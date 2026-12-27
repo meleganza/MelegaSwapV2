@@ -65,6 +65,7 @@ import {
   MARCO_REFERRAL_CHANGE_EVENT,
   getBrowserMarcoReferralStorage,
   readStoredMarcoReferral,
+  lifetimeReferralCode,
   resolveMarcoReferralForCheckout,
 } from 'lib/marco-referral/client'
 import { MelegaModal } from './BoostCheckoutShell'
@@ -1567,13 +1568,14 @@ export const CommercialCheckoutModal: React.FC<Props> = ({
     let active = true
     const refresh = () => {
       const storage = getBrowserMarcoReferralStorage()
-      if (!storage) {
-        if (active) setReferral('')
-        return
-      }
-      void resolveMarcoReferralForCheckout(storage).then((verified) => {
-        if (active) setReferral(verified?.code ?? '')
-      })
+      void (storage ? resolveMarcoReferralForCheckout(storage) : Promise.resolve(null))
+        // A project or wallet brought by an ambassador keeps that ambassador, with or without a link.
+        .then((verified) =>
+          lifetimeReferralCode({ wallet: buyerWallet, contract: projectContract, code: verified?.code }),
+        )
+        .then((code) => {
+          if (active) setReferral(code ?? '')
+        })
     }
     const onReferralChange = () => refresh()
     refresh()
@@ -1582,7 +1584,7 @@ export const CommercialCheckoutModal: React.FC<Props> = ({
       active = false
       window.removeEventListener(MARCO_REFERRAL_CHANGE_EVENT, onReferralChange)
     }
-  }, [open])
+  }, [open, buyerWallet, projectContract])
 
   useEffect(() => {
     if (!open) return undefined

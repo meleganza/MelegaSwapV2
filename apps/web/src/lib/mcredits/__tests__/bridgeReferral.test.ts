@@ -71,8 +71,11 @@ describe('DEX M-Credits checkout: signing secret and Passport PRO referral', () 
     clearMCreditsOrdersForTests()
   })
 
-  function withQuote(quote: Record<string, unknown> | null, inner = bridge()) {
+  function withQuote(quote: Record<string, unknown> | null, inner = bridge(), customer: string | null = null) {
     const impl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/api/public/referral/customer')) {
+        return new Response(JSON.stringify({ ok: true, by: customer ? 'PROJECT' : 'LINK', referral_code: customer }))
+      }
       if (String(url).includes('/api/public/referral/quote')) {
         return new Response(JSON.stringify(quote ?? { ok: false, error_code: 'REFERRAL_CODE_INVALID' }), { status: quote ? 200 : 400 })
       }
@@ -134,6 +137,19 @@ describe('DEX M-Credits checkout: signing secret and Passport PRO referral', () 
       catalog_ref: 'mpp_ref_dex_featured_24h',
       destination_ref: 'melega-dex',
     })
+  })
+
+  it('a project brought by an ambassador pays that ambassador, not the link used later', async () => {
+    const { calls, impl } = withQuote({ ...QUOTE, referral_code: 'first-one' }, bridge(), 'first-one')
+    const order = await spendMCreditsForBoost({
+      ...base,
+      projectContract: '0x' + 'c'.repeat(40),
+      referralCode: 'later-link',
+      expectedAmountMinor: '2610',
+      fetchImpl: impl as unknown as typeof fetch,
+    })
+    expect(order.referralCode).toBe('first-one')
+    expect(calls[0].body.referral_code).toBe('first-one')
   })
 
   it('refuses before any spend when MARCO does not confirm the referral', async () => {

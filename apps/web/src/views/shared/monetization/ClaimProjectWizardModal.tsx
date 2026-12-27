@@ -1,6 +1,7 @@
 /**
  * Claim Project wizard — MelegaModal V3 multi-step ownership + publish flow.
  */
+import { savedMarcoReferralCode } from 'lib/marco-referral/client'
 import React, { useEffect, useState } from 'react'
 import styled from 'styled-components'
 import { useAccount, useSigner } from 'wagmi'
@@ -298,6 +299,8 @@ export const ClaimProjectWizardModal: React.FC<Props> = ({
           metadata,
           issuedAt,
           signature,
+          // The ambassador link this owner arrived with, if any.
+          referralCode: savedMarcoReferralCode(),
         }),
       })
       const payload = await response.json()
