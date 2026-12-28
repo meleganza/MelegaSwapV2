@@ -123,6 +123,13 @@ const config = {
   },
   async headers() {
     return [
+      // legacy.melega.finance only serves withdrawals from old farms, pools and liquidity: keep it out of search.
+      // APIs (also used by MelegaDEX Evo) and api.melega.finance are not affected.
+      {
+        source: '/:path((?!api/).*)',
+        has: [{ type: 'host', value: 'legacy.melega.finance' }],
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
       {
         source: '/main.jpg',
         headers: [
@@ -145,6 +152,14 @@ const config = {
   },
   async redirects() {
     return [
+      // Trading lives on MelegaDEX Evo (www.melega.finance). The classic home and swap on the legacy host
+      // move there; every other legacy page stays reachable so users can withdraw.
+      ...['/', '/swap', '/swap/'].map((source) => ({
+        source,
+        has: [{ type: 'host', value: 'legacy.melega.finance' }],
+        destination: 'https://www.melega.finance' + (source === '/' ? '/' : '/swap'),
+        permanent: false,
+      })),
       // Do not re-add a catch-all trailing-slash redirect. Combined with
       // `trailingSlash: true` it 308-loops `/api/*` and `/bridge/` on Vercel.
       // Firefox then shows `NetworkError when attempting to fetch resource`
