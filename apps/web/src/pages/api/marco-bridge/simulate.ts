@@ -6,6 +6,7 @@ import { simulateEvmBridgeCall } from 'lib/marco-bridge/evmSimulation'
 import { buildMarcoBridgeTransactions, type UnsignedEvmBridgeTx } from 'lib/marco-bridge/transactionBuilder'
 import { MarcoBridgeError, type MarcoBridgeNetworkId, type MarcoBridgeQuote } from 'lib/marco-bridge/types'
 import { MARCO_WAVE1_NETWORKS } from 'lib/marco-bridge/wave1Registry'
+import { publicErrorMessage } from 'lib/security/redactNodeUrls'
 
 const isNetworkId = (value: unknown): value is MarcoBridgeNetworkId =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(MARCO_WAVE1_NETWORKS, value)
@@ -55,7 +56,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json(simulation)
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : 'Bridge simulation failed.'
+    const message = publicErrorMessage(cause, 'Bridge simulation failed.')
     const code = cause instanceof MarcoBridgeError ? cause.code : 'QUOTE_FAILED'
     return res.status(503).json({ error: code, message })
   }

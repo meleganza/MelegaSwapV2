@@ -1,3 +1,5 @@
+import { redactNodeUrls } from 'lib/security/redactNodeUrls'
+
 export interface ProviderHealthRecord {
   url: string
   label: string
@@ -13,11 +15,6 @@ const QUARANTINE_MS = 15 * 60 * 1000
 const MAX_CONSECUTIVE_FAILURES = 2
 
 const healthByUrl = new Map<string, ProviderHealthRecord>()
-
-function redactUrl(url: string): string {
-  if (url.length <= 48) return url
-  return `${url.slice(0, 36)}…`
-}
 
 function getOrCreate(url: string, label: string): ProviderHealthRecord {
   const existing = healthByUrl.get(url)
@@ -64,7 +61,7 @@ export function recordProviderFailure(url: string, label: string, reason: string
 }
 
 export function getProviderHealthSnapshot(): ProviderHealthRecord[] {
-  return [...healthByUrl.values()].map((r) => ({ ...r, url: redactUrl(r.url) }))
+  return [...healthByUrl.values()].map((r) => ({ ...r, url: redactNodeUrls(r.url) }))
 }
 
 export function resetProviderHealthForTests(): void {

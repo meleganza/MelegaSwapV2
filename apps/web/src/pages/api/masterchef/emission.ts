@@ -11,6 +11,7 @@ import {
 
 import { readEthereumFarmEmission } from 'lib/data-truth/ethereumFarmEmission'
 import { BSC_RPC_URLS } from 'config/constants/rpc'
+import { publicErrorMessage, redactNodeUrls } from 'lib/security/redactNodeUrls'
 
 function resolveMasterChefRpcUrls(): string[] {
   const candidates = [
@@ -98,7 +99,7 @@ async function scanPoolAllocations(
     return {
       poolAllocations,
       examples,
-      scanWarning: e instanceof Error ? e.message : 'poolInfo scan partial failure',
+      scanWarning: publicErrorMessage(e, 'poolInfo scan partial failure'),
     }
   }
 }
@@ -204,7 +205,7 @@ const handler: NextApiHandler = async (req, res) => {
           marcoDecimals: { contract: MARCO_TOKEN, raw: decimalsRaw, decoded: String(rewardDecimals) },
         },
         timestamp: new Date().toISOString(),
-        provider: rpcUrl.replace(/\/\/[^@]+@/, '//***@'),
+        provider: redactNodeUrls(rpcUrl),
       }
     })
 
@@ -215,7 +216,7 @@ const handler: NextApiHandler = async (req, res) => {
       status: 'unavailable',
       masterChefAddress: MASTER_CHEF,
       emissionMethod: EMITTER_METHOD,
-      reason: e instanceof Error ? e.message : 'MasterChef read failed',
+      reason: publicErrorMessage(e, 'MasterChef read failed'),
       source: 'masterchef-rpc',
     })
   }
