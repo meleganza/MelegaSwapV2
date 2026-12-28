@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { fetchCanonicalRouteAuthority } from 'lib/marco-bridge/routeAuthority'
+import { publicErrorMessage } from 'lib/security/redactNodeUrls'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -13,7 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } catch (cause) {
     return res.status(503).json({
       error: 'CANONICAL_ROUTE_AUTHORITY_UNAVAILABLE',
-      message: cause instanceof Error ? cause.message : 'Canonical MMN route authority is unavailable.',
+      message: publicErrorMessage(cause, 'Canonical MMN route authority is unavailable.'),
     })
   }
 }

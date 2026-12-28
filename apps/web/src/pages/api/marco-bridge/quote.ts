@@ -8,6 +8,7 @@ import { readOnlySolanaMarcoBridgeQuote } from 'lib/marco-bridge/solanaQuote'
 import { MarcoBridgeError, type MarcoBridgeNetworkId } from 'lib/marco-bridge/types'
 import { isValidMarcoDestination } from 'lib/marco-bridge/validation'
 import { MARCO_WAVE1_NETWORKS } from 'lib/marco-bridge/wave1Registry'
+import { publicErrorMessage } from 'lib/security/redactNodeUrls'
 
 const OFT_QUOTE_ABI = [
   'function quoteSend((uint32 dstEid,bytes32 to,uint256 amountLD,uint256 minAmountLD,bytes extraOptions,bytes composeMsg,bytes oftCmd) sendParam,bool payInLzToken) view returns ((uint256 nativeFee,uint256 lzTokenFee) msgFee)',
@@ -106,7 +107,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json(quote)
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : 'LayerZero quote is unavailable.'
+    const message = publicErrorMessage(cause, 'LayerZero quote is unavailable.')
     const code = cause instanceof MarcoBridgeError ? cause.code : 'QUOTE_FAILED'
     return res.status(code === 'INVALID_DESTINATION' ? 400 : 503).json({ error: code, message })
   }

@@ -9,6 +9,7 @@ import {
 } from 'lib/bsc-indexer/rpc/chunkedLogs'
 import { blockQuantityVariants } from 'lib/bsc-indexer/rpc/blockQuantity'
 import { verifyBlobRoundTrip } from 'lib/bsc-indexer/storage'
+import { publicErrorMessage, redactNodeUrls } from 'lib/security/redactNodeUrls'
 
 const handler: NextApiHandler = async (req, res) => {
   if (req.method !== 'GET') {
@@ -27,7 +28,7 @@ const handler: NextApiHandler = async (req, res) => {
   try {
     assertIndexerEventTopicsValid()
   } catch (e) {
-    topicIntegrity = { ok: false, reason: e instanceof Error ? e.message : 'topic integrity failed' }
+    topicIntegrity = { ok: false, reason: publicErrorMessage(e, 'topic integrity failed') }
   }
 
   const blob = await verifyBlobRoundTrip()
@@ -40,7 +41,7 @@ const handler: NextApiHandler = async (req, res) => {
     const chainHead = await getBlockNumber([process.env.BSC_RPC_URL!].filter(Boolean))
     primaryRpc = { ok: true, chainHead }
   } catch (e) {
-    primaryRpc = { ok: false, reason: e instanceof Error ? e.message : 'Primary RPC failed' }
+    primaryRpc = { ok: false, reason: publicErrorMessage(e, 'Primary RPC failed') }
   }
 
   const fallbackUrl = process.env.BSC_RPC_FALLBACK_URL?.trim()
@@ -49,7 +50,7 @@ const handler: NextApiHandler = async (req, res) => {
       const chainHead = await getBlockNumber([fallbackUrl])
       fallbackRpc = { ok: true, chainHead }
     } catch (e) {
-      fallbackRpc = { ok: false, reason: e instanceof Error ? e.message : 'Fallback RPC failed' }
+      fallbackRpc = { ok: false, reason: publicErrorMessage(e, 'Fallback RPC failed') }
     }
   } else {
     fallbackRpc = { ok: false, reason: 'BSC_RPC_FALLBACK_URL not configured' }
@@ -73,12 +74,12 @@ const handler: NextApiHandler = async (req, res) => {
     logProbe.singleBlockLogFetch = {
       block,
       count: singleBlock.result.length,
-      url: singleBlock.url,
+      url: redactNodeUrls(singleBlock.url),
       encoding: quantity,
       swapTopic: SWAP_TOPIC,
     }
   } catch (e) {
-    logProbe.singleBlockLogFetch = { error: e instanceof Error ? e.message : 'single-block log fetch failed' }
+    logProbe.singleBlockLogFetch = { error: publicErrorMessage(e, 'single-block log fetch failed') }
   }
 
   return res.status(200).json({
@@ -89,7 +90,7 @@ const handler: NextApiHandler = async (req, res) => {
       primary: primaryRpc,
       fallback: fallbackRpc,
       logProbe,
-      logFetchOrder: logUrls,
+      logFetchOrder: logUrls.map(redactNodeUrls),
       providerHealth: getProviderHealthSnapshot(),
     },
   })

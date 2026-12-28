@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { fetchLayerZeroTracking } from 'lib/marco-bridge/tracking'
 import { MarcoBridgeError } from 'lib/marco-bridge/types'
+import { publicErrorMessage } from 'lib/security/redactNodeUrls'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -14,7 +15,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json(tracking)
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : 'Bridge tracking failed.'
+    const message = publicErrorMessage(cause, 'Bridge tracking failed.')
     return res.status(503).json({ error: 'QUOTE_FAILED', message })
   }
 }

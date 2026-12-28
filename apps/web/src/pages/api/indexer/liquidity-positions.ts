@@ -4,6 +4,7 @@ import { getAddress } from '@ethersproject/address'
 import { getMelegaChain, isMelegaCapabilityEnabled } from 'config/melegaChainRegistry'
 import { loadClassifiedAmmPairsAsync } from 'lib/bsc-indexer/pairs/registry'
 import { rpcCall } from 'lib/bsc-indexer/rpc/chunkedLogs'
+import { publicErrorMessage } from 'lib/security/redactNodeUrls'
 
 const MULTICALL3_FALLBACK = '0xcA11bde05977b3631167028862bE2a173976CA11'
 const PAIR_CHUNK_SIZE = 120
@@ -310,7 +311,7 @@ const handler: NextApiHandler = async (req, res) => {
     return res.status(503).json({
       status: 'error',
       chainId,
-      error: error instanceof Error ? error.message : 'Liquidity position discovery failed',
+      error: publicErrorMessage(error, 'Liquidity position discovery failed'),
     })
   }
 }

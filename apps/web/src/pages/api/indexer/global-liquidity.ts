@@ -1,5 +1,6 @@
 import type { NextApiHandler } from 'next'
 import { getGlobalLiquiditySnapshot } from 'lib/global-liquidity/server'
+import { publicErrorMessage } from 'lib/security/redactNodeUrls'
 
 const handler: NextApiHandler = async (req, res) => {
   if (req.method !== 'GET') {
@@ -13,7 +14,7 @@ const handler: NextApiHandler = async (req, res) => {
   } catch (error) {
     return res.status(503).json({
       status: 'unavailable',
-      error: error instanceof Error ? error.message : 'Global liquidity census failed',
+      error: publicErrorMessage(error, 'Global liquidity census failed'),
     })
   }
 }

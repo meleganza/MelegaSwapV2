@@ -11,6 +11,7 @@ import { assertFreshCanonicalSolanaQuote, readOnlySolanaMarcoBridgeQuote } from 
 import { buildMarcoBridgeTransactions } from 'lib/marco-bridge/transactionBuilder'
 import { MarcoBridgeError, type MarcoBridgeNetworkId, type MarcoBridgeQuote } from 'lib/marco-bridge/types'
 import { MARCO_WAVE1_NETWORKS } from 'lib/marco-bridge/wave1Registry'
+import { publicErrorMessage } from 'lib/security/redactNodeUrls'
 
 const isNetworkId = (value: unknown): value is MarcoBridgeNetworkId =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(MARCO_WAVE1_NETWORKS, value)
@@ -134,7 +135,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json(built)
   } catch (cause) {
-    const message = cause instanceof Error ? cause.message : 'Bridge transaction build failed.'
+    const message = publicErrorMessage(cause, 'Bridge transaction build failed.')
     const code = cause instanceof MarcoBridgeError ? cause.code : 'QUOTE_FAILED'
     return res.status(code === 'INVALID_DESTINATION' ? 400 : 503).json({ error: code, message })
   }
